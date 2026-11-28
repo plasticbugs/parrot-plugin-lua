@@ -23,3 +23,7 @@ also, from elsewhere:
 This repository's copy is the starter kit's sdk/ at f44a304
 (https://github.com/plasticbugs/parrot-plugin-template, branch sdk-sync),
 copied 2026-11-22. sdk/README.md and sdk/LICENSE are this repository's.
+
+also: core 1 (the bus loop) goes first on the chip's bus, so core 0 and
+DMA can't make a byte late: cvframes.c and cvkernel.c set it before
+they start core 1, as the plugin template's 5749d28 does
