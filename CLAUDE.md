@@ -54,7 +54,7 @@ in CMakeLists.txt sets SOURCE_DATE_EPOCH for that. Another GCC makes a
 different file. It may work, but it won't match the release.
 
 To try it, copy `build/LUA.CVP` into `/PLUGINS` on the card, and scripts in
-`/LUA`. Then start it from the cart's menu. RESET on the console goes back to
+`/Lua`. Then start it from the cart's menu. RESET on the console goes back to
 the menu.
 
 ## Releases

@@ -31,7 +31,7 @@ On the console, start Lua from Apps on the menu's Home page (on an older
 menu, the Plugins page). It lists the scripts on the card. Press Esc to
 leave the list and Ctrl+N for a new script, type this in, and press Ctrl+R
 (or 4 on the keypad). Lua asks for a name the first time and saves the
-script in the card's `/LUA` folder.
+script in the card's `/Lua` folder.
 
 On your computer, in the starter kit, save it as `first.lua` and run:
 
@@ -44,7 +44,7 @@ Add `--run` to skip the editor and start the script at once. The simulator
 needs SDL3 and a C compiler ([`docs/simulator.md`](https://github.com/plasticbugs/parrot-plugin-template/blob/main/docs/simulator.md)
 in the kit).
 
-To put a script on the card yourself, copy it into `/LUA`. Then open it
+To put a script on the card yourself, copy it into `/Lua`. Then open it
 from the cart's menu like any other file.
 
 ## The keys
@@ -55,7 +55,7 @@ In the editor:
 |---|---|
 | Ctrl+R, or keypad 4 | saves the script and runs it |
 | Ctrl+S, or keypad 1 | saves |
-| Ctrl+O, or keypad 2 | lists the scripts in `/LUA` to open one |
+| Ctrl+O, or keypad 2 | lists the scripts in `/Lua` to open one |
 | Ctrl+N, or keypad 3 | starts a new script |
 
 While a script runs:
@@ -332,7 +332,7 @@ A script has two kinds of memory, and Lua uses both without your help.
 
 ## Examples
 
-These are in `lua/examples`. Copy them into `/LUA` on the card to try them
+These are in `lua/examples`. Copy them into `/Lua` on the card to try them
 on the console.
 
 | Script | What it shows |
