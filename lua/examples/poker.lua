@@ -1,5 +1,5 @@
 -- poker.lua: Pieces of Eight, video poker
--- with a parrot.
+-- on the high seas.
 --
 -- A voyage of eight islands with two
 -- ports each. A port asks a toll, paid
@@ -7,7 +7,7 @@
 -- video poker. The second port on each
 -- island has a captain with an odd rule.
 -- Between ports, the bumboat sells
--- shinies for Polly's nest, and they
+-- shinies for Roger's sea chest, and they
 -- bend the rules too. Losing a port ends
 -- the voyage.
 --
@@ -43,8 +43,8 @@ M.get_seed = function() return seed end
 -- ---- cards ----------------------------------------------------
 -- A card is a number: rank * 4 + suit. Ranks run from 2 to 14
 -- (the ace), suits are 0 spades, 1 hearts, 2 diamonds, 3 clubs.
--- A parrot card (wild) is rank 16.
-local PARROT = 64
+-- A skull card (wild) is rank 16.
+local SKULL = 64
 local RANKS = {[11] = "J", [12] = "Q", [13] = "K", [14] = "A",
   [16] = "W"}
 for r = 2, 10 do RANKS[r] = tostring(r) end
@@ -62,7 +62,7 @@ local function shuffle(d)
     d[i], d[j] = d[j], d[i]
   end
 end
-M.card, M.new_deck, M.PARROT = card, new_deck, PARROT
+M.card, M.new_deck, M.SKULL = card, new_deck, SKULL
 
 -- ---- hands ----------------------------------------------------
 local ROYAL, FIVE, WROYAL, SFLUSH, FOUR, FULL, FLUSH, STRAIGHT,
@@ -85,7 +85,7 @@ local rules = {
   wild2 = false,     -- 2s are wild
   wild8 = false,     -- 8s are wild
   oneeyed = false,   -- the jacks of spades and hearts are wild
-  nowild = false,    -- nothing is wild, not even parrots
+  nowild = false,    -- nothing is wild, not even skulls
   minpair = 11,      -- the lowest pair that pays (11 is jacks)
   wrap = false,      -- straights may go round the corner
 }
@@ -132,7 +132,7 @@ local function evaluate(h, R)
     else
       local r, s = c >> 2, c & 3
       if r > 14 then
-        -- a parrot when nothing is wild: it matches nothing
+        -- a skull when nothing is wild: it matches nothing
         flush, dup = false, true
       else
         local k = cnt[r] + 1
@@ -266,23 +266,23 @@ local SMALL_SUIT = {
   pic{"..####..", "..####..", "##.##.##", "########",
     "##.##.##", "...##...", "..####..", "........"},
 }
-local PARROT_PIC = pic{
-  "......#####.....",
-  "....#########...",
-  "...###########..",
-  "..####..#######.",
-  "..###.##.######.",
-  "..####..#######.",
-  ".###############",
-  "#####.##########",
-  "####...#########",
-  "###.....########",
-  "##......########",
-  ".#.....#########",
-  ".......########.",
-  "......########..",
-  ".....#######....",
-  "....######......"}
+local SKULL_PIC = pic{   -- a skull and crossbones
+  ".....######.....",
+  "...##########...",
+  "..############..",
+  "..##...##...##..",
+  "..##...##...##..",
+  "..###.####.###..",
+  "...####..####...",
+  "....##.##.##....",
+  ".....######.....",
+  "................",
+  "##............##",
+  ".####......####.",
+  ".....######.....",
+  "......####......",
+  ".....######.....",
+  ".####......####."}
 local BACK_PIC = pic{
   "################################",
   "#..............................#",
@@ -329,8 +329,8 @@ local BACK_PIC = pic{
 -- ---- sprites ----------------------------------------------------
 -- Every shape is 16x16 and shown at twice the size, so one pixel
 -- here is two on the TV.
-local SH = {TL = 1, TR = 2, BL = 3, BR = 4, POLLY_G = 5, POLLY_R = 6,
-  POLLY_Y = 7, POLLY_G2 = 8, POLLY_Y2 = 9, TENTACLE = 10}
+local SH = {TL = 1, TR = 2, BL = 3, BR = 4, ROGER_K = 5, ROGER_R = 6,
+  ROGER_W = 7, ROGER_K2 = 8, ROGER_W2 = 9, TENTACLE = 10}
 local make_shapes
 do
 
@@ -349,58 +349,42 @@ local function corner(flip_x, flip_y)
   return rows
 end
 
--- Polly in three layers: green, red and yellow.
-local POLLY = {
-  "......rrr.......",
+-- Roger, the ship's skull, in three layers: black in front, then
+-- his red bandana, then the white bone behind.
+local ROGER = {
   "....rrrrrrr.....",
-  "...rrrrrrrrr....",
-  "..rrr..rrrrrr...",
-  ".yyrrrrrrrrrrg..",
-  "yyyyrrrrrrrgggg.",
-  "yyy.yrrrrgggggg.",
-  "yy...rrggggggggg",
-  ".y....gggggggggg",
-  "......ggggggggg.",
-  ".......gggggggg.",
-  ".......ggggggg..",
-  "........gggggg..",
-  "........yy.yy...",
-  ".........gggg...",
-  "..........gggg.."}
-local POLLY_FLAP = {   -- the green layer with a wing up
-  "................",
-  "..............g.",
-  ".............gg.",
-  "............ggg.",
-  "...........gggg.",
-  "..........ggggg.",
-  ".........gggggg.",
-  ".......ggggggggg",
-  "......gggggggggg",
-  "......ggggggggg.",
-  ".......gggggggg.",
-  ".......ggggggg..",
-  "........gggggg..",
-  "................",
-  ".........gggg...",
-  "..........gggg.."}
-local POLLY_OPEN = {   -- the yellow layer with the beak open
-  "................",
-  "................",
-  "................",
-  "................",
-  ".yy.............",
-  "yyy.............",
-  "y...............",
-  "................",
-  "yy..............",
-  ".yy.............",
-  "................",
-  "................",
-  "................",
-  "........yy.yy...",
-  "................",
+  "..rrrrrrrrrrr...",
+  ".rrrrrrrrrrrrr.r",
+  ".rrrrrrrrrrrrrrr",
+  ".wwwwwwwwwwwww.r",
+  "wwwwwwwwwwwwwww.",
+  "wwkkkwwwwwkkkww.",
+  "wkkkkkwwwkkkkkw.",
+  "wwkkkwwwwwkkkww.",
+  ".wwwwwwkwwwwww..",
+  ".wwwwwkkkwwwww..",
+  "..wwwwwwwwwww...",
+  "..wkwkwkwkwkw...",
+  "...wkwkwkwkw....",
+  "....wwwwwww.....",
   "................"}
+local ROGER_LAUGH = {   -- the jaw dropped
+  "....rrrrrrr.....",
+  "..rrrrrrrrrrr...",
+  ".rrrrrrrrrrrrr.r",
+  ".rrrrrrrrrrrrrrr",
+  ".wwwwwwwwwwwww.r",
+  "wwwwwwwwwwwwwww.",
+  "wwkkkwwwwwkkkww.",
+  "wkkkkkwwwkkkkkw.",
+  "wwkkkwwwwwkkkww.",
+  ".wwwwwwkwwwwww..",
+  ".wwwwwkkkwwwww..",
+  "..wwwwwwwwwww...",
+  "..wkwkwkwkwkw...",
+  "...kkkkkkkkk....",
+  "...wkwkwkwkw....",
+  "....wwwwwww....."}
 
 local TENTACLE = {
   "....##..........",
@@ -420,10 +404,11 @@ local TENTACLE = {
   "........#####...",
   "..........######"}
 
-local function layer(rows, ch)
+-- the pixels drawn with any of the letters in chars, as a shape
+local function layer(rows, chars)
   local t = {}
   for i, r in ipairs(rows) do
-    t[i] = r:gsub("[^" .. ch .. "]", "."):gsub(ch, "#")
+    t[i] = r:gsub("[^" .. chars .. "]", "."):gsub("[" .. chars .. "]", "#")
   end
   return t
 end
@@ -433,11 +418,11 @@ make_shapes = function()
   shape(SH.TR, corner(true, false))
   shape(SH.BL, corner(false, true))
   shape(SH.BR, corner(true, true))
-  shape(SH.POLLY_G, layer(POLLY, "g"))
-  shape(SH.POLLY_R, layer(POLLY, "r"))
-  shape(SH.POLLY_Y, layer(POLLY, "y"))
-  shape(SH.POLLY_G2, layer(POLLY_FLAP, "g"))
-  shape(SH.POLLY_Y2, layer(POLLY_OPEN, "y"))
+  shape(SH.ROGER_K, layer(ROGER, "k"))
+  shape(SH.ROGER_R, layer(ROGER, "r"))
+  shape(SH.ROGER_W, layer(ROGER, "wk"))   -- solid bone under the black
+  shape(SH.ROGER_K2, layer(ROGER_LAUGH, "k"))
+  shape(SH.ROGER_W2, layer(ROGER_LAUGH, "wk"))
   shape(SH.TENTACLE, TENTACLE)
   zoom(true)
 end
@@ -494,12 +479,13 @@ local function sfx(name)
   elseif name == "sail" then
     tune(1, {67, 72, 74, 76, 0, 74, 72}, 5, 11)
     tune(2, {48, 0, 55, 0, 48}, 7, 8)
-  elseif name == "squawk" then
-    -- a parrot: a hiss and a quick slide down
-    noise(1, 10, 6)
-    for i = 0, 6 do at(i, 1, 2000 - i * 160, 12 - i, 1) end
-    at(8, 4, 1, 8, 4)
-    for i = 0, 5 do at(9 + i, 1, 1700 - i * 140, 11 - i, 1) end
+  elseif name == "cackle" then
+    -- a skull laughs, ha ha ha, and its jaw rattles after each one
+    for i = 0, 2 do
+      local hz = 900 - i * 120
+      for k = 0, 3 do at(i * 8 + k, 1, hz - k * 60, 12 - i - k, 1) end
+      at(i * 8 + 5, 4, 1, 8, 2)
+    end
   end
 end
 local function win_sound(h)
@@ -592,6 +578,10 @@ end
 -- Icons are 16x16, packed four hex digits to a row: each digit is
 -- four pixels, the top bit on the left.
 local ICON = {
+  bell = "0000018003c007e00ff00ff00ff01ff81ff83ffc7ffeffff018003c000000000",
+  chest = "000000001ff83ffc7ffefffffffffc3ffdbfffffffffffffffff000000000000",
+  map = "0000000000007ffe8001b013880984158201818180017ffe0000000000000000",
+  spot = "000000007ff04018400c43c447e447e447e443c4400440047ffc000000000000",
   tooth = "00001ff83ffc7ffe7ffe7ffe7ffe7ffe3ffc3e7c3c3c381c381c100800000000",
   chalk = "0000000e001f003e007c00f801f003e007c00f801f003e003c00380000000000",
   hooks = "000000000000180c180c180c180c180c180c988cd8cc787c3038000000000000",
@@ -609,7 +599,6 @@ local ICON = {
   skull = "000000000ff03ffc7ffe7ffe718e718e7ffe3f7e1ff80db00ff007e000000000",
   squid = "0000018003c007e00ff01ff81bd81ff81ff80ff015a825a42994499200000000",
   barnacle = "0000000003c004200bd017e817e82ff42ff45ffa5ffaffffffff000000000000",
-  feather = "000000030007000f003e007c00fc01f803f007e00f801e0038006000c0000000",
   horn = "000000000000000c003c00fcfefcfefcfefcfefc00fc003c000c000000000000",
   crown = "0000000000000000418263c677ee7ffe7ffe6db67ffe7ffe0000000000000000",
   ace = "00000000000003c006600c300c3018181ff83ffc300c60066006000000000000",
@@ -623,15 +612,12 @@ local ICON = {
   sail = "00000100018001c001e001f001f801fc01fe0100ffff7ffe3ffc1ff800000000",
   pump = "000000007fe00010040804041f001f001f001f701f101f101f003f8000000000",
   cat = "00000000408061807f805b807f803f003f807fc67fe27fe67ff47df800000000",
-  tin = "000000003ffc7ffe7ffe40027ffe6db67ffe6db67ffe7ffe3ffc000000000000",
   clam = "00000000000007e01ff82a544a527ffe00007ffe3ffc1ff80000000000000000",
   coin = "0000000007e018182004408241c287f183e1836146322004181807e000000000",
   marked = "0000000000001ff8100814281248118811881248142810081ff8000000000000",
   barrel = "000000000ff03ffc60067ffe7ffe60067ffe7ffe60063ffc0ff0000000000000",
-  parrot = "03e00ff81ffc3cfe3b7e3cfe7ffffbfff1ffe0ffc0ff41ff01fe03fc07f00fc0",
   shark = "00000000004000c001c003c007c00fc01fc03fc0ffff49249249000000000000",
   card_a = "0000000000001ff8100811881248142817e81428142810081ff8000000000000",
-  nest = "00000000000000002224aaad7ffeaaaa7ffe3ffc0ff000000000000000000000",
   brush = "00000000001c003c007800f001e003c007000c003c007c007800600000000000",
 }
 
@@ -651,7 +637,7 @@ local function icon(name)
   return im
 end
 
--- A shiny stays in Polly's nest and bends the rules. r is how rare
+-- A shiny stays in Roger's sea chest and bends the rules. r is how rare
 -- it is (1 to 3). Each may have:
 --   line(h, v)  what line h of the paytable pays, from v
 --   coins(c, e) coins it adds to a winning hand
@@ -664,7 +650,7 @@ end
 local SHINIES = {
   {id = "tooth", name = "GOLD TOOTH", r = 1, cost = 4, col = YELLOW,
     icon = "tooth", text = {"+1 coin on every hand.",
-      "Polly bit it. It's real."},
+      "Roger bit it. It's real."},
     coins = function() return 1 end},
   {id = "chalk", name = "CHALK NUB", r = 1, cost = 3, col = WHITE,
     icon = "chalk", text = {"The pair line pays 1 more.",
@@ -719,7 +705,7 @@ local SHINIES = {
       "at every port."},
     times = function(c) return c.last and 3 or 1 end},
   {id = "spot", name = "BLACK SPOT", r = 3, cost = 7, col = GRAY,
-    icon = "skull", text = {"Triple coins on every hand, but",
+    icon = "spot", text = {"Triple coins on every hand, but",
       "every toll is a third higher.", "It's cursed, obviously."},
     times = function() return 3 end},
   {id = "herring", name = "RED HERRING", r = 1, cost = 4, col = RED,
@@ -737,14 +723,14 @@ local SHINIES = {
     after = function(c, e)
       if c.hand > 0 and c.hand <= FLUSH then e.n = e.n + 1 end
     end},
-  {id = "feather", name = "COPYCAT FEATHER", r = 2, cost = 6,
-    col = LIGHT_GREEN, icon = "feather",
+  {id = "bell", name = "SHIP'S BELL", r = 2, cost = 6,
+    col = YELLOW, icon = "bell",
     text = {"Double coins when you make the",
-      "same hand twice in a row.", "Polly repeats everything."},
+      "same hand twice in a row.", "It always rings twice."},
     times = function(c) return c.again and 2 or 1 end},
-  {id = "horn", name = "SQUAWK BOX", r = 2, cost = 6, col = CYAN,
+  {id = "horn", name = "SPEAKING TRUMPET", r = 2, cost = 6, col = CYAN,
     icon = "horn", text = {"Triple coins on the hand",
-      "Polly wants."},
+      "Roger wants."},
     times = function(c) return c.wish and 3 or 1 end},
   {id = "crown", name = "PAPER CROWN", r = 2, cost = 5, col = YELLOW,
     icon = "crown", text = {"+2 coins for each king",
@@ -756,17 +742,17 @@ local SHINIES = {
     coins = function(c) return 2 * c.aces end},
   {id = "limbo", name = "LOW STANDARDS", r = 2, cost = 6, col = MAGENTA,
     icon = "limbo", text = {"Any pair pays now.",
-      "Polly isn't fussy."}},
+      "Roger isn't fussy."}},
   {id = "compass", name = "BROKEN COMPASS", r = 2, cost = 5,
     col = WHITE, icon = "compass",
     text = {"Straights can go round the",
       "corner, like Q K A 2 3."}},
   {id = "eight", name = "PIECE OF EIGHT", r = 3, cost = 8, col = YELLOW,
     icon = "eight", text = {"All 8s are wild.",
-      "Squawk! Pieces of eight!"}},
-  {id = "deuce", name = "DEUCE FEATHER", r = 3, cost = 8, col = MAGENTA,
+      "Yo ho! Pieces of eight!"}},
+  {id = "deuce", name = "BONE DEUCE", r = 3, cost = 8, col = MAGENTA,
     icon = "deuce", text = {"All 2s are wild.",
-      "Nobody knows why it works."}},
+      "It's carved from bone.", "Don't ask whose."}},
   {id = "jacks", name = "ONE EYED JACKS", r = 2, cost = 6, col = RED,
     icon = "jack", text = {"The jacks of spades and hearts",
       "are wild. They have one eye."}},
@@ -786,10 +772,11 @@ local SHINIES = {
     icon = "cat", text = {"If you miss a toll, the cat",
       "pays it and wanders off.",
       "Cats are like that."}},
-  {id = "tin", name = "CRACKER TIN", r = 1, cost = 4, col = DARK_RED,
-    icon = "tin", text = {"+2 crackers after every port."}},
+  {id = "map", name = "TREASURE MAP", r = 1, cost = 4, col = WHITE,
+    icon = "map", text = {"+2 pearls after every port.",
+      "X marks the spot."}},
   {id = "clam", name = "SNAPPING CLAM", r = 1, cost = 3, col = LIGHT_RED,
-    icon = "clam", text = {"Sells for 2 more crackers",
+    icon = "clam", text = {"Sells for 2 more pearls",
       "after every port. Let it fatten."}},
   {id = "coin", name = "LUCKY COIN", r = 2, cost = 5, col = YELLOW,
     icon = "coin", text = {"When you double up and win,",
@@ -811,9 +798,9 @@ local CHALK_LINES = {PAIR, TWO, THREE, STRAIGHT, FLUSH, FULL, FOUR}
 local CHALK_ADD = {[PAIR] = 1, [TWO] = 1, [THREE] = 2, [STRAIGHT] = 3,
   [FLUSH] = 3, [FULL] = 4, [FOUR] = 10}
 local GOODS = {
-  {id = "parrot", name = "PARROT CARD", cost = 5, col = LIGHT_GREEN,
-    icon = "parrot", text = {"Adds a parrot to your deck.",
-      "Parrots are wild."}},
+  {id = "skull", name = "SKULL CARD", cost = 5, col = WHITE,
+    icon = "skull", text = {"Adds a skull to your deck.",
+      "Skulls are wild."}},
   {id = "shark", name = "SHARK FEED", cost = 3, col = GRAY,
     icon = "shark", text = {"Throws four cards from 3 to 6",
       "out of your deck. The sharks",
@@ -825,8 +812,8 @@ local GOODS = {
       "2 to 9. They're kings now."}},
   {id = "chalk", name = "FRESH CHALK", cost = 3, col = YELLOW,
     icon = "chalk"},
-  {id = "nest", name = "BIGGER NEST", cost = 8, col = DARK_YELLOW,
-    icon = "nest", text = {"Room for one more shiny."}},
+  {id = "chest", name = "BIGGER CHEST", cost = 8, col = DARK_YELLOW,
+    icon = "chest", text = {"Room for one more shiny."}},
 }
 local GOOD = {}
 for _, g in ipairs(GOODS) do GOOD[g.id] = g end
@@ -861,13 +848,14 @@ local CAPTAINS = {
   {id = "taxman", tough = true, name = "THE TAXMAN",
     short = "LOSING HANDS ARE TAXED",
     text = {"Every hand that loses costs", "you a tenth of the toll."}},
-  {id = "mynah", tough = true, name = "MIMI THE MYNAH",
+  {id = "jaded", tough = true, name = "JADED JANE",
     short = "REPEATS PAY NOTHING",
-    text = {"Mimi hates repeats. A hand you", "already made here pays nothing."}},
+    text = {"Jane has seen it all. A hand you",
+      "already made here pays nothing."}},
   {id = "grabby", name = "CAPTAIN GRABBY",
     short = "HOLD TWO CARDS AT MOST",
     text = {"You may only hold two", "cards at a time."}},
-  {id = "mutiny", name = "MUTINEER MAGS", needs = "nest",
+  {id = "mutiny", name = "MUTINEER MAGS", needs = "chest",
     short = "ONE SHINY IS ON STRIKE",
     text = {"Mags talked one of your shinies", "into a strike. It does nothing."}},
   {id = "pinch", name = "PURSER PINCH", needs = "coins",
@@ -875,14 +863,14 @@ local CAPTAINS = {
     text = {"The purser halves your coins", "on every hand, rounded up."}},
   {id = "witch", name = "THE SEA WITCH", needs = "wild",
     short = "NOTHING IS WILD",
-    text = {"Nothing is wild here. Not", "even a parrot."}},
+    text = {"Nothing is wild here, not even", "a skull."}},
 }
-local BONEBEAK = {id = "bonebeak", name = "DREAD CAPTAIN BONEBEAK"}
+local BONEBEARD = {id = "bonebeard", name = "DREAD CAPTAIN BONEBEARD"}
 local CAPTAIN = {}
 for _, c in ipairs(CAPTAINS) do CAPTAIN[c.id] = c end
 M.CAPTAINS = CAPTAINS
 
--- Polly wants one hand at each port, and pays crackers for it.
+-- Roger wants one hand at each port, and pays pearls for it.
 local WISHES = {TWO, THREE, THREE, STRAIGHT, FLUSH, FULL, TWO}
 local WISH_PAY = {[TWO] = 2, [THREE] = 3, [STRAIGHT] = 5, [FLUSH] = 5,
   [FULL] = 6}
@@ -897,7 +885,7 @@ local function isle_name(i)
   return ISLES[i] or ("UNCHARTED " .. i)
 end
 
--- A captain asks half as much again as the tavern, and Bonebeak
+-- A captain asks half as much again as the tavern, and Bonebeard
 -- asks more still. Round numbers look better.
 local function nice(t)
   if t < 20 then return math.floor(t + 0.5) end
@@ -910,7 +898,7 @@ end
 -- with small tolls and more deals.
 local TOLL_START, TOLL_GROW = 3, 2.0
 local FIRST_TOLLS, FIRST_DEALS = {2, 3}, 8
-local BONEBEAK_TOLL = 1.4
+local BONEBEARD_TOLL = 1.4
 local function toll_for(isle, stage)
   if isle == 1 then return FIRST_TOLLS[stage] end
   local t = TOLL_START * TOLL_GROW ^ (isle - 1)
@@ -919,10 +907,10 @@ local function toll_for(isle, stage)
 end
 M.toll_for = toll_for
 
--- The shiny with that id in the nest, unless it's on strike.
+-- The shiny with that id in the chest, unless it's on strike.
 local function has(id)
   local strike = p and p.strike or 0
-  for i, e in ipairs(run.nest) do
+  for i, e in ipairs(run.chest) do
     if e.id == id and i ~= strike then return e end
   end
   return nil
@@ -940,7 +928,7 @@ local function refresh_flags()
   run.wild = wild_deck() or has("eight") ~= nil or has("deuce") ~= nil
     or has("jacks") ~= nil
   run.coin_items = false
-  for _, e in ipairs(run.nest) do
+  for _, e in ipairs(run.chest) do
     local s = SHINY[e.id]
     if s.coins or s.times then run.coin_items = true end
   end
@@ -948,7 +936,7 @@ end
 
 local function relevant(c)
   if c.tough and run.isle == 1 then return false end
-  if c.needs == "nest" then return #run.nest > 0 end
+  if c.needs == "chest" then return #run.chest > 0 end
   if c.needs == "coins" then return run.coin_items end
   if c.needs == "wild" then return run.wild end
   return true
@@ -973,8 +961,8 @@ local function new_run()
   run = {
     isle = 1, stage = 1,
     deck = new_deck(),
-    nest = {}, nest_max = 5,
-    crackers = 5,
+    chest = {}, chest_max = 5,
+    pearls = 5,
     fresh = true,   -- the bumboat comes before the first port
     paybonus = {},
     met = {},
@@ -992,6 +980,9 @@ M.get_run = function() return run end
 -- the next deal comes out the same, so quitting doesn't change the
 -- cards.
 local RUN_SAVE = "POKERRUN.SAV"
+-- 2: Roger the skull came aboard, and items, captains and fields
+-- were renamed. Older voyages are turned away.
+local RUN_VERSION = 2
 local saved        -- a voyage found on the card, for the title screen
 
 local function ser(v, out)
@@ -1019,6 +1010,7 @@ local function save_run(where)
   if where then
     run.where = where
     run.seed_hi, run.seed_lo = (seed >> 16) & 0xFFFF, seed & 0xFFFF
+    run.v = RUN_VERSION
     ser(run, out)
   else
     out[2] = "nil"
@@ -1036,16 +1028,17 @@ local function load_run()
   if not f then return nil end
   local ok2, t = pcall(f)
   if not ok2 or type(t) ~= "table" then return nil end
-  local good = math.type(t.isle) == "integer" and type(t.deck) == "table"
-    and #t.deck >= 20 and type(t.nest) == "table"
+  local good = t.v == RUN_VERSION
+    and math.type(t.isle) == "integer" and type(t.deck) == "table"
+    and #t.deck >= 20 and type(t.chest) == "table"
     and type(t.paybonus) == "table" and #t.paybonus == NHANDS
-    and type(t.met) == "table" and math.type(t.crackers) == "integer"
+    and type(t.met) == "table" and math.type(t.pearls) == "integer"
     and (t.where == "shop" and type(t.shop) == "table"
       or (t.where == "port" or t.where == "table")
         and type(t.port) == "table" and type(t.port.twist) == "table"
         and type(t.port.made) == "table")
   if not good then return nil end
-  for _, e in ipairs(t.nest) do
+  for _, e in ipairs(t.chest) do
     if type(e) ~= "table" or not SHINY[e.id] then return nil end
   end
   return t
@@ -1058,7 +1051,7 @@ local grabbed = 0 -- the card in the kraken's tentacle
 local deck = {}
 local phase = "deal"
 local cursor, timer = 1, 0
-local look = 0    -- the shiny in the nest being looked at (0: none)
+local look = 0    -- the shiny in the chest being looked at (0: none)
 local result, win = 0, 0
 local pay_now, coins_now, held_now = 0, 0, 0
 local flash = 0
@@ -1089,7 +1082,7 @@ local function pay_line(h)
   if p.twist.halfpenny and (h == PAIR or h == TWO) then return 0 end
   local v = BASE_PAY[h] + run.paybonus[h]
   local strike = p.strike or 0
-  for i, e in ipairs(run.nest) do
+  for i, e in ipairs(run.chest) do
     local s = SHINY[e.id]
     if s.line and i ~= strike then v = s.line(h, v) end
   end
@@ -1165,8 +1158,8 @@ local ctx = {}
 local function score(h)
   local pay = h > 0 and pay_line(h) or 0
   local why
-  if h > 0 and p.twist.mynah and p.made[h] then
-    pay, why = 0, "MIMI HAS HEARD THAT ONE BEFORE"
+  if h > 0 and p.twist.jaded and p.made[h] then
+    pay, why = 0, "JANE HAS SEEN THAT ONE BEFORE"
   elseif h > 0 and pay == 0 then
     why = "THE ADMIRAL PAYS NOTHING FOR THAT"
   end
@@ -1189,7 +1182,7 @@ local function score(h)
   local coins, times = 1, 1
   if pay > 0 then
     local strike = p.strike or 0
-    for i, e in ipairs(run.nest) do
+    for i, e in ipairs(run.chest) do
       local s = SHINY[e.id]
       if i ~= strike then
         if s.coins then coins = coins + s.coins(c, e) end
@@ -1260,8 +1253,8 @@ end
 
 local port_won, port_lost
 
--- The hand is over: its loot goes in the chest, and the shinies and
--- Polly hear about it.
+-- The hand is over: its loot goes in the coffer, and the shinies and
+-- Roger hear about it.
 local function collect()
   local tax = 0
   if win == 0 and p.twist.taxman then
@@ -1272,7 +1265,7 @@ local function collect()
   if result > 0 then p.made[result] = true end
   ctx.hand = result
   local strike = p.strike or 0
-  for i, e in ipairs(run.nest) do
+  for i, e in ipairs(run.chest) do
     local s = SHINY[e.id]
     if s.after and i ~= strike then s.after(ctx, e) end
   end
@@ -1283,10 +1276,10 @@ local function collect()
   if result == p.wish and not p.wish_done and win > 0 then
     p.wish_done = true
     local n = WISH_PAY[p.wish]
-    run.crackers = run.crackers + n
+    run.pearls = run.pearls + n
     p.wish_paid = n
-    say("SQUAWK! POLLY GOT HER WISH! +" .. n .. " CRACKERS", LIGHT_GREEN)
-    sfx("squawk")
+    say("HA HA! ROGER GOT HIS WISH! +" .. n .. " PEARLS", LIGHT_GREEN)
+    sfx("cackle")
   end
   phase, timer = "count", 0
   mark("hint"); mark("status")
@@ -1349,8 +1342,8 @@ local function update_table()
     reveal()
   elseif phase == "hold" then
     if look > 0 then
-      -- looking at the nest: left and right pick a shiny
-      local n = #run.nest
+      -- looking in the chest: left and right pick a shiny
+      local n = #run.chest
       if P.left then look = (look + n - 2) % n + 1; mark("msg") end
       if P.right then look = look % n + 1; mark("msg") end
       if P.up or P.fire then look = 0; mark("msg"); mark("hint") end
@@ -1358,7 +1351,7 @@ local function update_table()
       if P.left then cursor = (cursor + 3) % 5 + 1; sfx("move") end
       if P.right then cursor = cursor % 5 + 1; sfx("move") end
       if P.fire then toggle(cursor) end
-      if P.down and #run.nest > 0 then
+      if P.down and #run.chest > 0 then
         look = 1; sfx("move"); mark("msg"); mark("hint")
       end
     end
@@ -1434,22 +1427,22 @@ local make_shop
 port_won = function(by_cat)
   hide_sprites()
   p.strike = nil
-  -- the port pays in crackers
+  -- the port pays in pearls
   for i = #earned, 1, -1 do earned[i] = nil end
   local function earn(what, n)
     if n > 0 then
       earned[#earned + 1] = {what, n}
-      run.crackers = run.crackers + n
+      run.pearls = run.pearls + n
     end
   end
-  local base = p.captain == BONEBEAK and 8 or p.captain and 5 or 3
+  local base = p.captain == BONEBEARD and 8 or p.captain and 5 or 3
   earn(p.captain and "THE CAPTAIN PAYS" or "THE TAVERN PAYS", base)
   if not by_cat then earn("DEALS TO SPARE", p.deals - p.used) end
   if p.wish_paid then
-    earned[#earned + 1] = {"POLLY'S WISH", p.wish_paid}
+    earned[#earned + 1] = {"ROGER'S WISH", p.wish_paid}
   end
-  if has("tin") then earn("CRACKER TIN", 2) end
-  for _, e in ipairs(run.nest) do
+  if has("map") then earn("TREASURE MAP", 2) end
+  for _, e in ipairs(run.chest) do
     if e.id == "clam" then e.n = e.n + 1 end
   end
   p.by_cat = by_cat
@@ -1461,11 +1454,11 @@ end
 port_lost = function()
   local cat = has("cat")
   if cat then
-    for i, e in ipairs(run.nest) do
-      if e == cat then table.remove(run.nest, i) break end
+    for i, e in ipairs(run.chest) do
+      if e == cat then table.remove(run.chest, i) break end
     end
     refresh_flags()
-    sfx("squawk")
+    sfx("cackle")
     return port_won(true)
   end
   hide_sprites()
@@ -1511,9 +1504,9 @@ start_port = function()
       if a.id == "stud" then avoid.kraken, avoid.grabby = true, true end
       if a.id == "kraken" or a.id == "grabby" then avoid.stud = true end
       local b = pick_captain(avoid)
-      p.captain = BONEBEAK
+      p.captain = BONEBEARD
       p.twists = {a.id, b.id}
-      p.toll = nice(p.toll * BONEBEAK_TOLL)
+      p.toll = nice(p.toll * BONEBEARD_TOLL)
     else
       p.captain = pick_captain({})
       p.twists = {p.captain.id}
@@ -1523,9 +1516,9 @@ start_port = function()
       p.twist[id] = true
       run.met[id] = true
     end
-    if p.captain == BONEBEAK then p.captain = "bonebeak" end
+    if p.captain == BONEBEARD then p.captain = "bonebeard" end
   end
-  if p.twist.mutiny and #run.nest > 0 then p.strike = rnd(#run.nest) end
+  if p.twist.mutiny and #run.chest > 0 then p.strike = rnd(#run.chest) end
   if has("spot") then p.toll = nice(p.toll * 4 / 3) end
   if has("pump") then p.deals = p.deals + 1 end
   if p.twist.stud then p.deals = p.deals * 2 end
@@ -1539,13 +1532,13 @@ end
 -- The captain of this port, as a table (or nil at a tavern).
 local function captain()
   if not p.captain then return nil end
-  if p.captain == "bonebeak" then return BONEBEAK end
+  if p.captain == "bonebeard" then return BONEBEARD end
   return CAPTAIN[p.captain]
 end
 
 -- ---- the bumboat (the shop) --------------------------------------
 local shop_row, shop_col = 1, 1
-local selling = 0      -- the nest slot asked about, waiting for fire
+local selling = 0      -- the chest slot asked about, waiting for fire
 local shop_msg, shop_msg_col = nil, WHITE
 
 local function price(item)
@@ -1558,8 +1551,8 @@ local function sell_price(e)
   return math.max(1, n)
 end
 
-local function in_nest(id)
-  for _, e in ipairs(run.nest) do if e.id == id then return true end end
+local function in_chest(id)
+  for _, e in ipairs(run.chest) do if e.id == id then return true end end
   return false
 end
 
@@ -1572,13 +1565,13 @@ make_shop = function()
     want = want <= 6 and 1 or want <= 9 and 2 or 3
     local pool = {}
     for _, s in ipairs(SHINIES) do
-      if not in_nest(s.id) and not taken[s.id] and s.r == want then
+      if not in_chest(s.id) and not taken[s.id] and s.r == want then
         pool[#pool + 1] = s
       end
     end
     if #pool == 0 then
       for _, s in ipairs(SHINIES) do
-        if not in_nest(s.id) and not taken[s.id] then pool[#pool + 1] = s end
+        if not in_chest(s.id) and not taken[s.id] then pool[#pool + 1] = s end
       end
     end
     if #pool > 0 then
@@ -1593,7 +1586,7 @@ make_shop = function()
     local g
     repeat
       g = GOODS[rnd(#GOODS)]
-    until not (g.id == "nest" and run.nest_max >= 7)
+    until not (g.id == "chest" and run.chest_max >= 7)
       and not (k == 5 and items[4].id == g.id)
     local item = {kind = "g", id = g.id}
     if g.id == "chalk" then
@@ -1621,8 +1614,8 @@ end
 -- Goods do their thing at once.
 local function use_good(item)
   local d = run.deck
-  if item.id == "parrot" then
-    d[#d + 1] = PARROT
+  if item.id == "skull" then
+    d[#d + 1] = SKULL
   elseif item.id == "ace" then
     d[#d + 1] = card(14, rnd(4) - 1)
   elseif item.id == "shark" then
@@ -1648,8 +1641,8 @@ local function use_good(item)
     end
   elseif item.id == "chalk" then
     run.paybonus[item.line] = run.paybonus[item.line] + CHALK_ADD[item.line]
-  elseif item.id == "nest" then
-    run.nest_max = math.min(7, run.nest_max + 1)
+  elseif item.id == "chest" then
+    run.chest_max = math.min(7, run.chest_max + 1)
   end
 end
 
@@ -1660,7 +1653,7 @@ end
 
 local function shop_mark_all()
   for i = 1, 5 do mark("slot" .. i) end
-  mark("shop_head"); mark("desc"); mark("nest"); mark("buttons")
+  mark("shop_head"); mark("desc"); mark("chest"); mark("buttons")
   mark("shop_hint")
 end
 
@@ -1668,17 +1661,17 @@ local function buy(k)
   local item = run.shop.items[k]
   if item.kind == "x" then return end
   local cost = price(item)
-  if run.crackers < cost then
+  if run.pearls < cost then
     sfx("buzz")
-    return shop_say("NOT ENOUGH CRACKERS", LIGHT_RED)
+    return shop_say("NOT ENOUGH PEARLS", LIGHT_RED)
   end
-  if item.kind == "s" and #run.nest >= run.nest_max then
+  if item.kind == "s" and #run.chest >= run.chest_max then
     sfx("buzz")
-    return shop_say("THE NEST IS FULL. SELL SOMETHING FIRST", LIGHT_RED)
+    return shop_say("THE CHEST IS FULL. SELL SOMETHING FIRST", LIGHT_RED)
   end
-  run.crackers = run.crackers - cost
+  run.pearls = run.pearls - cost
   if item.kind == "s" then
-    run.nest[#run.nest + 1] = {id = item.id, n = 0}
+    run.chest[#run.chest + 1] = {id = item.id, n = 0}
   else
     use_good(item)
   end
@@ -1686,27 +1679,27 @@ local function buy(k)
   refresh_flags()
   save_run("shop")
   sfx("buy")
-  shop_say("SOLD! POLLY LOOKS PLEASED", LIGHT_GREEN)
+  shop_say("SOLD! ROGER GRINS EVEN WIDER", LIGHT_GREEN)
   shop_mark_all()
 end
 
 local function sell(i)
-  local e = run.nest[i]
+  local e = run.chest[i]
   local n = sell_price(e)
-  table.remove(run.nest, i)
-  run.crackers = run.crackers + n
+  table.remove(run.chest, i)
+  run.pearls = run.pearls + n
   refresh_flags()
   save_run("shop")
   sfx("buy")
-  shop_say("SOLD FOR " .. n .. " CRACKERS", LIGHT_GREEN)
-  if shop_col > #run.nest then shop_col = math.max(1, #run.nest) end
-  if #run.nest == 0 then shop_row = 3; shop_col = 1 end
+  shop_say("SOLD FOR " .. n .. " PEARLS", LIGHT_GREEN)
+  if shop_col > #run.chest then shop_col = math.max(1, #run.chest) end
+  if #run.chest == 0 then shop_row = 3; shop_col = 1 end
   shop_mark_all()
 end
 
 local function shop_cols(row)
   if row == 1 then return 5 end
-  if row == 2 then return #run.nest end
+  if row == 2 then return #run.chest end
   return 2
 end
 
@@ -1714,11 +1707,11 @@ local function update_shop()
   local row, col = shop_row, shop_col
   if P.up then
     row = row - 1
-    if row == 2 and #run.nest == 0 then row = 1 end
+    if row == 2 and #run.chest == 0 then row = 1 end
   end
   if P.down then
     row = row + 1
-    if row == 2 and #run.nest == 0 then row = 3 end
+    if row == 2 and #run.chest == 0 then row = 3 end
   end
   row = math.max(1, math.min(3, row))
   local n = shop_cols(row)
@@ -1754,15 +1747,15 @@ local function update_shop()
       else
         selling = col
         shop_say("FIRE AGAIN TO SELL IT FOR "
-          .. sell_price(run.nest[col]), YELLOW)
+          .. sell_price(run.chest[col]), YELLOW)
       end
     elseif col == 1 then
       local cost = haggle_price()
-      if run.crackers < cost then
+      if run.pearls < cost then
         sfx("buzz")
-        shop_say("NOT ENOUGH CRACKERS", LIGHT_RED)
+        shop_say("NOT ENOUGH PEARLS", LIGHT_RED)
       else
-        run.crackers = run.crackers - cost
+        run.pearls = run.pearls - cost
         local h = run.shop.haggles + 1
         make_shop()
         run.shop.haggles = h
@@ -1803,7 +1796,7 @@ local function draw_face(x, y, c)
   local ink = suit_ink(c)
   if r == 16 then
     print("W", x + 4, y + 4, ink, 2)
-    blit(PARROT_PIC, x + 12, y + 30, false, false, ink)
+    blit(SKULL_PIC, x + 12, y + 30, false, false, ink)
     return
   end
   print(RANKS[r], x + 4, y + 4, ink, 2)
@@ -1825,7 +1818,7 @@ local function draw_pay(h)
   if h == p.wish and not p.wish_done then ink = LIGHT_GREEN end
   local wild_line = h == FIVE or h == WROYAL
   if wild_line and (not run.wild or p.twist.witch) then ink = GRAY end
-  if p.twist.mynah and p.made[h] then ink = GRAY end
+  if p.twist.jaded and p.made[h] then ink = GRAY end
   local name = SHORT_NAME[h]
   if h == PAIR then
     name = rules.minpair <= 2 and "ANY PAIR" or "JACKS+"
@@ -1839,7 +1832,7 @@ local function draw_status()
   local cap = captain()
   local left = run.isle .. " " .. (cap and cap.name or isle_name(run.isle))
   print(left, 8, 0, cap and LIGHT_RED or WHITE)
-  rjust("CRACKERS " .. run.crackers, 248, 0, DARK_YELLOW)
+  rjust("PEARLS " .. run.pearls, 248, 0, DARK_YELLOW)
   print("LOOT " .. fmt(shown_loot), 8, 8, YELLOW)
   -- the bar: how much of the toll is paid
   local w = math.min(64, math.floor(shown_loot / math.max(1, p.toll) * 64))
@@ -1872,11 +1865,11 @@ local card_words
 do
 local SUIT_NAME = {[0] = "SPADES", "HEARTS", "DIAMONDS", "CLUBS"}
 local RANK_NAME = {[11] = "JACK", [12] = "QUEEN", [13] = "KING",
-  [14] = "ACE", [16] = "PARROT"}
+  [14] = "ACE", [16] = "SKULL"}
 
 card_words = function(c)
   local r = c >> 2
-  if r == 16 then return "A PARROT" end
+  if r == 16 then return "A SKULL" end
   return "THE " .. (RANK_NAME[r] or tostring(r)) .. " OF " .. SUIT_NAME[c & 3]
 end
 end
@@ -1884,7 +1877,7 @@ end
 local function draw_msg()
   rectfill(0, 136, 256, 24, BG)
   if phase == "hold" and look > 0 then
-    local e = run.nest[look]
+    local e = run.chest[look]
     local s = SHINY[e.id]
     local name = s.name
     if look == p.strike then name = name .. " (ON STRIKE)" end
@@ -1960,12 +1953,12 @@ draw_icon = function(e, x, y, dim)
   blit(icon(s.icon), x, y, s.flip, false, dim and GRAY or s.col)
 end
 
-local function draw_nest()
+local function draw_chest()
   rectfill(0, 168, 256, 24, BG)
-  for i, e in ipairs(run.nest) do
+  for i, e in ipairs(run.chest) do
     draw_icon(e, 8 + (i - 1) * 24, 170, i == p.strike)
   end
-  if #run.nest > 0 then
+  if #run.chest > 0 then
     rjust("DOWN: LOOK", 248, 178, GRAY)
   end
 end
@@ -1975,7 +1968,7 @@ DRAW.table = function(all)
     cls(BG)
     for i = 1, 5 do mark("card" .. i) end
     for h = 1, NHANDS do mark("pay" .. h) end
-    mark("status"); mark("held"); mark("msg"); mark("hint"); mark("nest")
+    mark("status"); mark("held"); mark("msg"); mark("hint"); mark("chest")
   end
   if take("status") then draw_status() end
   for h = 1, NHANDS do
@@ -1987,7 +1980,7 @@ DRAW.table = function(all)
   if take("held") then draw_held() end
   if take("msg") then draw_msg() end
   if take("hint") then draw_hint() end
-  if take("nest") then draw_nest() end
+  if take("chest") then draw_chest() end
 end
 end
 
@@ -2004,9 +1997,9 @@ DRAW.port = function(all)
       and (" OF " .. LAST_ISLE) or ""), 8, GRAY)
     center(isle_name(run.isle), 20, YELLOW, 2)
     local cap = captain()
-    if cap == BONEBEAK then
+    if cap == BONEBEARD then
       center("DREAD CAPTAIN", 44, LIGHT_RED, 2)
-      center("BONEBEAK", 60, LIGHT_RED, 2)
+      center("BONEBEARD", 60, LIGHT_RED, 2)
       center("TWO RULES AT ONCE", 82, WHITE)
       center(CAPTAIN[p.twists[1]].short, 94, WHITE)
       center(CAPTAIN[p.twists[2]].short, 104, WHITE)
@@ -2020,9 +2013,9 @@ DRAW.port = function(all)
     end
     center("TOLL " .. fmt(p.toll), 118, YELLOW, 2)
     center("IN " .. p.deals .. " DEALS", 136, WHITE)
-    center("POLLY WANTS " .. (p.wish == TWO and "" or "A ")
+    center("ROGER WANTS " .. (p.wish == TWO and "" or "A ")
       .. HAND_NAME[p.wish], 152, LIGHT_GREEN)
-    center("AND PAYS " .. WISH_PAY[p.wish] .. " CRACKERS FOR IT", 162, GRAY)
+    center("AND PAYS " .. WISH_PAY[p.wish] .. " PEARLS FOR IT", 162, GRAY)
   end
   if scene_t % 30 == 0 then blink_line("PRESS FIRE", 180) end
 end
@@ -2041,7 +2034,7 @@ DRAW.won = function(all)
       y = y + 10
     end
     rectfill(48, y, 160, 1, GRAY)
-    print("CRACKERS", 48, y + 4, WHITE)
+    print("PEARLS", 48, y + 4, WHITE)
     rjust("+" .. total, 208, y + 4, YELLOW)
     if p.by_cat then
       center("The ship's cat has wandered off.", y + 22, GRAY)
@@ -2070,7 +2063,7 @@ local function draw_slot(k)
   local thing = item.kind == "s" and SHINY[item.id] or GOOD[item.id]
   blit(icon(thing.icon), x + 12, y + 8, thing.flip, false, thing.col)
   local s = tostring(cost)
-  print(s, x + 20 - #s * 3, y + 30, run.crackers >= cost and YELLOW or GRAY)
+  print(s, x + 20 - #s * 3, y + 30, run.pearls >= cost and YELLOW or GRAY)
 end
 
 local function draw_desc()
@@ -2079,21 +2072,21 @@ local function draw_desc()
   if shop_row == 1 then
     local item = run.shop.items[shop_col]
     if item.kind == "x" then
-      name, text, col = "SOLD OUT", {"Polly already bought that."}, GRAY
+      name, text, col = "SOLD OUT", {"Roger already bought that."}, GRAY
     else
       local thing = item.kind == "s" and SHINY[item.id] or GOOD[item.id]
       name, text, col = thing.name, item_text(item), thing.col
-      extra = item.kind == "s" and "A SHINY FOR THE NEST" or "GOODS, USED AT ONCE"
+      extra = item.kind == "s" and "A SHINY FOR THE CHEST" or "GOODS, USED AT ONCE"
     end
   elseif shop_row == 2 then
-    local e = run.nest[shop_col]
+    local e = run.chest[shop_col]
     local s = SHINY[e.id]
     name, text, col = s.name, s.text, s.col
-    extra = "IN THE NEST. SELLS FOR " .. sell_price(e)
+    extra = "IN THE CHEST. SELLS FOR " .. sell_price(e)
   elseif shop_col == 1 then
     name, col = "HAGGLE", WHITE
     text = {"The boatman digs out new things",
-      "for " .. haggle_price() .. (haggle_price() == 1 and " cracker." or " crackers.")}
+      "for " .. haggle_price() .. (haggle_price() == 1 and " pearl." or " pearls.")}
   else
     name, col = "SET SAIL", WHITE
     if run.fresh or run.stage == 2 then
@@ -2108,12 +2101,12 @@ local function draw_desc()
   for i, l in ipairs(text) do center(l, 95 + i * 9, WHITE) end
 end
 
-local function draw_shop_nest()
+local function draw_shop_chest()
   rectfill(0, 131, 256, 30, BG)
-  print("POLLY'S NEST  " .. #run.nest .. " OF " .. run.nest_max, 16, 131, GRAY)
-  for i = 1, run.nest_max do
+  print("ROGER'S CHEST  " .. #run.chest .. " OF " .. run.chest_max, 16, 131, GRAY)
+  for i = 1, run.chest_max do
     local x = 16 + (i - 1) * 24
-    local e = run.nest[i]
+    local e = run.chest[i]
     if e then draw_icon(e, x, 141)
     else rect(x, 141, 16, 16, GRAY) end
   end
@@ -2136,7 +2129,7 @@ DRAW.shop = function(all)
   if take("shop_head") then
     rectfill(0, 0, 256, 28, BG)
     print("THE BUMBOAT", 8, 1, YELLOW)
-    rjust("CRACKERS " .. run.crackers, 248, 1, DARK_YELLOW)
+    rjust("PEARLS " .. run.pearls, 248, 1, DARK_YELLOW)
     center(run.fresh and "Before you sail, a boat rows up."
       or "A leaky rowboat full of treasure.", 10, GRAY)
     print("SHINIES", 12, 19, CYAN)
@@ -2146,7 +2139,7 @@ DRAW.shop = function(all)
     if take("slot" .. k) then draw_slot(k) end
   end
   if take("desc") then draw_desc() end
-  if take("nest") then draw_shop_nest() end
+  if take("chest") then draw_shop_chest() end
   if take("buttons") then draw_buttons() end
   if take("shop_hint") then
     rectfill(0, 180, 256, 10, BG)
@@ -2184,8 +2177,8 @@ DRAW.victory = function(all)
     cls(BG)
     center("THE SHIP", 30, YELLOW, 2)
     center("IS YOURS!", 48, YELLOW, 2)
-    center("Polly paid every toll from here", 80, WHITE)
-    center("to Skull Rock. Pieces of eight!", 92, WHITE)
+    center("You paid every toll from here to", 80, WHITE)
+    center("Skull Rock, and Roger is home.", 92, WHITE)
     if run.best_hand > 0 then
       center("BIGGEST HAND " .. fmt(run.best_hand), 116, GRAY)
     end
@@ -2211,7 +2204,7 @@ local function mini_card(x, y, c)
   rectfill(x, y + 1, 24, 30, WHITE)
   local r, su = c >> 2, c & 3
   if r == 16 then
-    blit(PARROT_PIC, x + 4, y + 9, false, false, GREEN)
+    blit(SKULL_PIC, x + 4, y + 9, false, false, GREEN)
     return
   end
   local ink = (su == 1 or su == 2) and RED or BLACK
@@ -2224,10 +2217,10 @@ DRAW.title = function(all)
     cls(BG)
     center("PIECES", 10, YELLOW, 3)
     center("OF EIGHT", 36, YELLOW, 3)
-    center("VIDEO POKER WITH A PARROT", 66, WHITE)
+    center("VIDEO POKER ON THE HIGH SEAS", 66, WHITE)
     for i = 0, 4 do
       -- (on 8-pixel columns, so the ink never shares a byte with the sea)
-      mini_card(48 + i * 32, 80, i < 4 and card(8, i) or PARROT)
+      mini_card(48 + i * 32, 80, i < 4 and card(8, i) or SKULL)
     end
     if best.stage > 0 then
       local isle = (best.stage + 1) // 2
@@ -2270,13 +2263,13 @@ local HELP = {
     "ports each. At the second port, a",
     "captain plays by a strange rule.",
     "",
-    "You earn crackers at each port.",
-    "Spend them at the bumboat on",
-    "shinies. Polly keeps them in her",
-    "nest, and they bend the rules.",
+    "Each port pays you pearls. Spend",
+    "them at the bumboat on shinies.",
+    "Roger the skull keeps them in his",
+    "sea chest. They bend the rules.",
     "",
-    "Polly wants one hand at each port.",
-    "Make it and she pays you crackers."},
+    "Roger wants one hand at each port.",
+    "Make it and he pays you pearls."},
   {"CONTROLS",
     "Stick left and right picks a card.",
     "Fire holds it and fire 2 draws.",
@@ -2284,7 +2277,7 @@ local HELP = {
     "",
     "After a win, fire doubles it up.",
     "Pick a card that beats the house.",
-    "Stick down looks at the nest.",
+    "Stick down looks in the chest.",
     "",
     "On a USB pad, B is fire and A is",
     "fire 2. On a keyboard, use the",
@@ -2307,23 +2300,25 @@ end
 local update_sprites, no_frame
 do
 local curx, cury, curw, curh = CX[1], CY, CW, CH
-local polly_y = 0
-local function polly(x, y, happy)
+local roger_y = 0
+local function roger(x, y, happy)
   local bob = (tick // 20) % 2
-  local flap = happy and (tick // 6) % 2 == 0
-  local open = happy and (tick // 12) % 2 == 0
-  sprite(5, x, y + bob, open and SH.POLLY_Y2 or SH.POLLY_Y, YELLOW)
-  sprite(6, x, y + bob, SH.POLLY_R, RED)
-  sprite(7, x, y + bob, flap and SH.POLLY_G2 or SH.POLLY_G, LIGHT_GREEN)
+  local laugh = happy and (tick // 6) % 2 == 0   -- the jaw chatters
+  sprite(5, x, y + bob, laugh and SH.ROGER_K2 or SH.ROGER_K, BLACK)
+  sprite(6, x, y + bob, SH.ROGER_R, RED)
+  sprite(7, x, y + bob, laugh and SH.ROGER_W2 or SH.ROGER_W, WHITE)
 end
 
--- the yellow corners glide to a box
-local function frame(x, y, w, h)
+-- the yellow corners glide to a box, or jump there when it's on
+-- another row and jump is set (gliding past Roger or the tentacle
+-- would put five sprites on a line, and the TMS9918 shows only four)
+local function frame(x, y, w, h, jump)
   local function glide(a, b)
     local d = b - a
     if math.abs(d) < 2 then return b end
     return a + d // 2
   end
+  if jump and cury ~= y then curx, cury, curw, curh = x, y, w, h end
   curx, cury = glide(curx, x), glide(cury, y)
   curw, curh = glide(curw, w), glide(curh, h)
   sprite(1, curx - 3, cury - 3, SH.TL, YELLOW)
@@ -2338,9 +2333,9 @@ end
 update_sprites = function()
   if scene == "table" then
     if phase == "hold" and look > 0 then
-      frame(8 + (look - 1) * 24 - 2, 168, 20, 20)
+      frame(8 + (look - 1) * 24 - 2, 168, 20, 20, true)
     elseif phase == "hold" or phase == "dbl" then
-      frame(CX[cursor], CY, CW, CH)
+      frame(CX[cursor], CY, CW, CH, true)
     else
       no_frame()
     end
@@ -2350,24 +2345,25 @@ update_sprites = function()
     else
       sprite(8)
     end
-    polly(214, 18, (phase == "result" or phase == "dbl_show") and win > 0)
+    roger(214, 18, (phase == "result" or phase == "dbl_show") and win > 0)
   elseif scene == "shop" then
-    if shop_row == 1 then frame(CX[shop_col], 30, 40, 44)
-    elseif shop_row == 2 then frame(16 + (shop_col - 1) * 24 - 2, 139, 20, 20)
-    else frame(shop_col == 1 and 16 or 160, 162, 80, 14) end
-    polly(224, 96, false)
+    if shop_row == 1 then frame(CX[shop_col], 30, 40, 44, true)
+    elseif shop_row == 2 then
+      frame(16 + (shop_col - 1) * 24 - 2, 139, 20, 20, true)
+    else frame(shop_col == 1 and 16 or 160, 162, 80, 14, true) end
+    roger(224, 96, false)
   elseif scene == "over" then
-    -- Polly falls into the sea
-    polly_y = math.min(150, 20 + scene_t * scene_t // 40)
-    polly(112, polly_y, false)
+    -- Roger goes over the side
+    roger_y = math.min(150, 20 + scene_t * scene_t // 40)
+    roger(112, roger_y, false)
   elseif scene == "title" then
-    polly(208, 82, true)
+    roger(208, 82, true)
   elseif scene == "help" then
-    polly(216, 150, false)
+    roger(222, 160, false)
   elseif scene == "won" then
-    polly(214, 4, true)
+    roger(214, 4, true)
   else
-    polly(214, 100, scene == "victory")
+    roger(214, 100, scene == "victory")
   end
 end
 end
@@ -2445,7 +2441,7 @@ local function update_scene()
     if fire() then
       local item = items[menu.sel]
       hush()
-      sfx("squawk")
+      sfx("cackle")
       if item == "go on" then resume(saved)
       elseif item == "new" then new_run(); enter_shop()
       else help_page = 1; go("help") end

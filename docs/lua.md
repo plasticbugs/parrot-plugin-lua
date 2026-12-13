@@ -341,7 +341,7 @@ on the console.
 | `sprites.lua` | twelve sprites bouncing around |
 | `colours.lua` | a pattern in all 15 colours, drawn a little at a time |
 | `snake.lua` | a small game with a score that's saved on the card |
-| `poker.lua` | a bigger game, video poker with a parrot. It redraws only what changed and keeps the voyage in progress on the card |
+| `poker.lua` | a bigger game, pirate video poker with a skull called Roger. It redraws only what changed and keeps the voyage in progress on the card |
 
 ## A script as a plugin
 

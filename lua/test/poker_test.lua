@@ -101,7 +101,7 @@ local SUIT = {S = 0, H = 1, D = 2, C = 3}
 local function cards(s)
   local h = {}
   for word in s:gmatch("%S+") do
-    if word == "W" then h[#h + 1] = G.PARROT
+    if word == "W" then h[#h + 1] = G.SKULL
     else
       local r, su = word:match("^(%w-)([SHDC])$")
       h[#h + 1] = (RANK[r] or tonumber(r)) * 4 + SUIT[su]
@@ -147,7 +147,7 @@ local FIXED = {
   {"2S 2H 3D 4C 9S", 0},
   {"2S 7H 9D JC KS", 0},
   {"AS KS QS JS 9S", "FLUSH"},
-  -- parrots (wild)
+  -- skulls (wild)
   {"W KS QS JS 10S", "WROYAL"},
   {"W W 7S 7H 7D", "FIVE"},
   {"W 7S 7H 7D 2C", "FOUR"},
@@ -245,7 +245,7 @@ local function better(a, b)   -- is hand a better than hand b?
 end
 
 local function reference(h, R)
-  -- a parrot when nothing is wild matches nothing at all
+  -- a skull when nothing is wild matches nothing at all
   for i = 1, 5 do
     if h[i] >> 2 == 16 and R.nowild then
       local others, k = {}, 0
@@ -296,12 +296,12 @@ local function reference(h, R)
   return best
 end
 
--- random hands from a deck with parrots, under random rules
+-- random hands from a deck with skulls, under random rules
 G.srand(20261212)
 local rnd = G.rnd
 local deck = G.new_deck()
-deck[#deck + 1] = G.PARROT
-deck[#deck + 1] = G.PARROT
+deck[#deck + 1] = G.SKULL
+deck[#deck + 1] = G.SKULL
 local kinds = {}
 local N = on_cart and 1500 or 6000
 for n = 1, N do
@@ -429,13 +429,13 @@ local function allowed(want, V)
 end
 
 -- One update's presses for the bot. It shops, doubles up now and
--- then, uses a spare sail and looks at its nest, so every part of
+-- then, uses a spare sail and looks in its chest, so every part of
 -- the game gets played.
-local BOT_LIKES = {spot = 6, rum = 5, glass = 4, horn = 3, feather = 3,
+local BOT_LIKES = {spot = 6, rum = 5, glass = 4, horn = 3, bell = 3,
   tooth = 4, shanty = 4, bottle = 4, herring = 3, ink = 3, crown = 3,
   tattoo = 3, eight = 5, deuce = 5, jacks = 4, limbo = 4, pump = 5,
   cat = 4, barnacle = 3, chalk = 2, hooks = 3, stool = 2, ladder = 2,
-  kipper = 2, bunk = 2, poster = 2, sail = 3, tin = 2, clam = 2,
+  kipper = 2, bunk = 2, poster = 2, sail = 3, map = 2, clam = 2,
   patch = 1, peg = 2, keg = 1, coin = 1, marked = 1, eye = 1,
   spyglass = 1, compass = 2}
 local want, presses
@@ -456,16 +456,16 @@ local function shop_input(V, P)
       if it.kind == "s" then
         local sh = G.SHINY[it.id]
         local v = BOT_LIKES[it.id] or 1
-        if sh.cost <= run.crackers and v > best_r then best, best_r = k, v end
+        if sh.cost <= run.pearls and v > best_r then best, best_r = k, v end
       end
     end
-    -- a full nest: swap the least liked shiny for a better one
+    -- a full chest: swap the least liked shiny for a better one
     local worst, worst_v = nil, 99
-    for i, e in ipairs(run.nest) do
+    for i, e in ipairs(run.chest) do
       local v = BOT_LIKES[e.id] or 1
       if v < worst_v then worst, worst_v = i, v end
     end
-    if best and #run.nest < run.nest_max then
+    if best and #run.chest < run.chest_max then
       shop_plan = {"buy", best}
     elseif best and worst and best_r > worst_v + 1 then
       shop_plan = {"sell", worst}
@@ -475,11 +475,11 @@ local function shop_input(V, P)
         if it.kind == "g" then
           local g
           for _, x in ipairs(G.GOODS) do if x.id == it.id then g = x end end
-          if g.cost <= run.crackers - 2 then shop_plan = {"buy", k} break end
+          if g.cost <= run.pearls - 2 then shop_plan = {"buy", k} break end
         end
       end
       if not shop_plan then
-        if run.crackers >= 14 and run.shop.haggles < 2 then
+        if run.pearls >= 14 and run.shop.haggles < 2 then
           shop_plan = {"haggle"}
         else
           shop_plan = {"sail"}
@@ -514,7 +514,7 @@ local function bot_input()
       if not want then
         want = allowed(bot_holds(V.hand, G.rules, V), V)
         presses = 0
-        looked = (#V.run.nest > 0 and math.random(6) == 1) and 1 or 0
+        looked = (#V.run.chest > 0 and math.random(6) == 1) and 1 or 0
       end
       if looked > 0 then
         looked = looked + 1
@@ -749,7 +749,7 @@ if V then
   local function stock(r)
     local t = {}
     for _, it in ipairs(r.shop.items) do t[#t + 1] = tostring(it.id) end
-    return table.concat(t, " ") .. " " .. r.crackers
+    return table.concat(t, " ") .. " " .. r.pearls
   end
   local before = stock(V.run)
   local t = G.load_run()
@@ -758,6 +758,15 @@ if V then
     G.resume(t)
     check(stock(G.peek().run) == before, "the saved bumboat came back")
   end
+  -- a voyage saved before Roger came aboard (no version) is turned away
+  local good = card_files["POKERRUN.SAV"] or ""
+  local old, n = good:gsub("([{,])v=2,", "%1")
+  check(n == 1 and G.load_run() ~= nil, "the save has a version")
+  card_files["POKERRUN.SAV"] = old
+  check(G.load_run() == nil, "a save from before version 2 was loaded")
+  card_files["POKERRUN.SAV"] = good:gsub("([{,])v=2,", "%1v=1,")
+  check(G.load_run() == nil, "a version 1 save was loaded")
+  card_files["POKERRUN.SAV"] = good
 end
 G.set_input(nil)
 
