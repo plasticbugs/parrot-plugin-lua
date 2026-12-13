@@ -401,31 +401,123 @@ local function allowed(want, V)
   return want
 end
 
--- One update's presses for the bot.
+-- One update's presses for the bot. It shops, doubles up now and
+-- then, uses a spare sail and looks at its nest, so every part of
+-- the game gets played.
+local BOT_LIKES = {spot = 6, rum = 5, glass = 4, horn = 3, feather = 3,
+  tooth = 4, shanty = 4, bottle = 4, herring = 3, ink = 3, crown = 3,
+  tattoo = 3, eight = 5, deuce = 5, jacks = 4, limbo = 4, pump = 5,
+  cat = 4, barnacle = 3, chalk = 2, hooks = 3, stool = 2, ladder = 2,
+  kipper = 2, bunk = 2, poster = 2, sail = 3, tin = 2, clam = 2,
+  patch = 1, peg = 2, keg = 1, coin = 1, marked = 1, eye = 1,
+  spyglass = 1, compass = 2}
 local want, presses
+local shop_plan, shop_tries, last_shop
+local looked = 0
+local function shop_input(V, P)
+  local run = V.run
+  if last_shop ~= run.shop then
+    last_shop, shop_plan, shop_tries = run.shop, nil, 0
+  end
+  if not shop_plan then
+    shop_tries = shop_tries + 1
+    if shop_tries > 12 then shop_plan = {"sail"} return end
+    -- what the bot thinks each shiny is worth
+    local items, best, best_r = run.shop.items, nil, 0
+    for k = 1, 3 do
+      local it = items[k]
+      if it.kind == "s" then
+        local sh = G.SHINY[it.id]
+        local v = BOT_LIKES[it.id] or 1
+        if sh.cost <= run.crackers and v > best_r then best, best_r = k, v end
+      end
+    end
+    -- a full nest: swap the least liked shiny for a better one
+    local worst, worst_v = nil, 99
+    for i, e in ipairs(run.nest) do
+      local v = BOT_LIKES[e.id] or 1
+      if v < worst_v then worst, worst_v = i, v end
+    end
+    if best and #run.nest < run.nest_max then
+      shop_plan = {"buy", best}
+    elseif best and worst and best_r > worst_v + 1 then
+      shop_plan = {"sell", worst}
+    else
+      for k = 4, 5 do
+        local it = items[k]
+        if it.kind == "g" then
+          local g
+          for _, x in ipairs(G.GOODS) do if x.id == it.id then g = x end end
+          if g.cost <= run.crackers - 2 then shop_plan = {"buy", k} break end
+        end
+      end
+      if not shop_plan then
+        if run.crackers >= 14 and run.shop.haggles < 2 then
+          shop_plan = {"haggle"}
+        else
+          shop_plan = {"sail"}
+        end
+      end
+    end
+  end
+  local what, k = shop_plan[1], shop_plan[2]
+  local row, col
+  if what == "buy" then row, col = 1, k
+  elseif what == "sell" then row, col = 2, k
+  elseif what == "haggle" then row, col = 3, 1
+  else P.fire2 = true; return end
+  if V.shop_row > row then P.up = true
+  elseif V.shop_row < row then P.down = true
+  elseif V.shop_col > col then P.left = true
+  elseif V.shop_col < col then P.right = true
+  else
+    P.fire = true
+    if what ~= "sell" or shop_plan.fired then shop_plan = nil
+    else shop_plan.fired = true end
+  end
+end
+
 local function bot_input()
   local P = G.P
   for k in pairs(P) do P[k] = nil end
   local V = G.peek()
+  if V.t % 2 == 1 then return end    -- (a press, then a rest)
   if V.scene == "table" then
     if V.phase == "hold" then
       if not want then
         want = allowed(bot_holds(V.hand, G.rules, V), V)
         presses = 0
+        looked = (#V.run.nest > 0 and math.random(6) == 1) and 1 or 0
+      end
+      if looked > 0 then
+        looked = looked + 1
+        if looked == 2 then P.down = true
+        elseif looked == 3 then P.right = true
+        else P.up = true; looked = 0 end
+        return
       end
       for i = 1, 5 do
         if (V.held[i] or false) ~= want[i] and presses < 10 then
           presses = presses + 1
-          if presses % 2 == 1 then P.key = tostring(i) end
+          P.key = tostring(i)
           return
         end
       end
       P.fire2 = true
       want = nil
     elseif V.phase == "result" then
+      if V.port.sails > 0 and V.win == 0 and not V.port.twist.stud then
+        P.up = true
+      elseif V.win > 0 and V.win < 6 and math.random(4) == 1 then P.fire = true
+      else P.fire2 = true end
+    elseif V.phase == "dbl" then
+      P.key = tostring(math.random(2, 5))
+    elseif V.phase == "dbl_show" then
       P.fire2 = true
     end
-  elseif V.t > 20 and V.t % 3 == 0 then
+  elseif V.scene == "shop" then
+    shop_input(V, P)
+  elseif V.t > 20 then
     if V.scene == "victory" then P.fire2 = true else P.fire = true end
   end
 end
@@ -451,13 +543,16 @@ local function voyages(n, draw_too)
         reached[#reached + 1] = s
         if V.scene == "victory" then wins = wins + 1 end
         done = done + 1
-      elseif V.scene == "port" and last_scene == "title" then
+      elseif last_scene == "title" then
         start_frame = frames
       end
       last_scene = V.scene
     end
     if frames - start_frame > limit then
-      check(false, "a voyage was still going after an hour of play")
+      local V = G.peek()
+      check(false, "a voyage was still going after an hour of play, in "
+        .. V.scene .. " " .. tostring(V.phase) .. " (shop row "
+        .. V.shop_row .. ", col " .. V.shop_col .. ")")
       break
     end
   end
@@ -465,8 +560,9 @@ local function voyages(n, draw_too)
   return reached, wins, frames
 end
 
-local N_VOYAGES = on_cart and 2 or 60
-local reached, wins, frames = voyages(N_VOYAGES, true)
+-- (on a computer, a second argument plays that many voyages instead)
+local N_VOYAGES = on_cart and 2 or math.tointeger(tonumber(arg and arg[2] or "")) or 60
+local reached, wins, frames = voyages(N_VOYAGES, N_VOYAGES <= 60)
 check(#reached == N_VOYAGES, "voyages finished: " .. #reached)
 local hist = {}
 for _, s in ipairs(reached) do
@@ -475,6 +571,16 @@ for _, s in ipairs(reached) do
 end
 local line = {}
 for i = 1, 9 do line[#line + 1] = i .. ":" .. (hist[i] or 0) end
+if N_VOYAGES > 60 then
+  -- where the voyages ended, port by port (a/b: tavern/captain)
+  local ports, out = {}, {}
+  for _, s in ipairs(reached) do ports[s] = (ports[s] or 0) + 1 end
+  for s = 1, 17 do
+    out[#out + 1] = ((s + 1) // 2) .. (s % 2 == 1 and "a" or "b") .. ":"
+      .. (ports[s] or 0)
+  end
+  log("ports: " .. table.concat(out, " "))
+end
 log("voyages: " .. #reached .. ", won " .. wins .. ", ended on islands "
   .. table.concat(line, " ") .. " (" .. frames .. " updates)")
 
