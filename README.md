@@ -57,7 +57,7 @@ Source: <https://github.com/plasticbugs/parrot-plugin-lua>
 | `sprites.lua` | twelve sprites bouncing around |
 | `colours.lua` | a pattern in all 15 colours, drawn a little at a time |
 | `snake.lua` | a small game with a score that's saved on the card |
-| `poker.lua` | Pieces of Eight is pirate video poker with a skull called Roger. You pay a toll at each port and buy shinies that bend the rules |
+| `poker.lua` | Pieces of Eight is pirate video poker with a skull called Roger. You pay a toll at each port and buy shinies that bend the rules. A double up asks first, so a stray press takes the win |
 
 ## On your computer
 

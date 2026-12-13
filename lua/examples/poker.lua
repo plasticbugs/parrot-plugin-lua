@@ -502,9 +502,10 @@ end
 local P = {}
 local typed = {}          -- keyboard presses since the last update
 local hold_dir, hold_t = nil, 0
--- Fire 1 (a pad's B, Enter or X) moves the game on: it draws, takes
--- a win and sets sail. Fire 2 (a pad's A, space or Z) picks the thing
--- in the yellow corners: it holds a card, doubles up, buys and sells.
+-- Fire 1 (a pad's B, Enter or X) moves the game on: it draws, asks
+-- DOUBLE UP? after a win and sets sail. Fire 2 (a pad's A, space or Z)
+-- picks the thing in the yellow corners: it holds a card, buys and
+-- sells. After a win it takes the loot.
 local KEYS = {left = "left", right = "right", up = "up", down = "down",
   ["return"] = "fire", x = "fire", space = "fire2", z = "fire2"}
 
@@ -520,6 +521,8 @@ local function read_input()
   for _, b in ipairs{"left", "right", "up", "down", "fire", "fire2"} do
     if btnp(b) then P[b] = true end
   end
+  -- fire 1 held down, from any of its buttons
+  P.fire_down = btn("fire") or key("return") or key("x")
   -- the stick held down repeats
   local d = btn("left") and "left" or btn("right") and "right"
     or btn("up") and "up" or btn("down") and "down" or nil
@@ -1060,7 +1063,12 @@ local pay_now, coins_now, held_now = 0, 0, 0
 local flash = 0
 local message, message_col = nil, WHITE
 local shown_loot = 0
-local dbl = {round = 0, card = 0, pick = 0}
+-- double up. sel is the button picked in the DOUBLE UP? question (1
+-- TAKE THE WIN, 2 DOUBLE UP), wait counts its updates, up counts the
+-- updates fire 1 has been up in a row, and ready says fire 1 was let
+-- go after the question came up.
+local dbl = {round = 0, card = 0, pick = 0, sel = 1, wait = 0, up = 0,
+  ready = false}
 local earned = {}  -- the lines of the port's pay, for the screen
 
 local function say(s, col)
@@ -1340,6 +1348,15 @@ local function double_pick(i)
   mark("msg"); mark("hint"); mark("held")
 end
 
+-- Fire 1 after a win asks first: DOUBLE UP? with TAKE THE WIN picked.
+dbl.ask = function()
+  dbl.sel, dbl.wait, dbl.up, dbl.ready = 1, 0, 0, false
+  phase = "ask"
+  sfx("move")
+  mark("msg"); mark("hint")
+  if result > 0 then mark("pay" .. result) end
+end
+
 local function update_table()
   if phase == "deal" or phase == "draw" then
     reveal()
@@ -1375,11 +1392,27 @@ local function update_table()
       for h = 1, NHANDS do mark("pay" .. h) end
       mark("msg"); mark("hint")
       sfx("hold")
-    elseif P.fire2 and win > 0 then
-      double_up()
-    elseif P.fire or P.key == "0" or P.key == "#" or (P.fire2 and win == 0) then
+    elseif P.fire and win > 0 then
+      dbl.ask()
+    elseif P.fire or P.fire2 or P.key == "0" or P.key == "#" then
       collect()
     end
+  elseif phase == "ask" then
+    -- a press of fire 1 that began before the question doesn't count.
+    -- Fire 1 has to be up for two updates in a row first, so a bounce
+    -- as it's let go doesn't count either.
+    dbl.wait = dbl.wait + 1
+    dbl.up = P.fire_down and 0 or dbl.up + 1
+    if P.left or P.right or P.up or P.down then
+      dbl.sel = 3 - dbl.sel
+      sfx("move"); mark("msg")
+    end
+    if P.fire2 or P.key == "0" or P.key == "#" then
+      collect()
+    elseif P.fire and dbl.ready then
+      if dbl.sel == 2 then double_up() else collect() end
+    end
+    if dbl.wait >= 12 and dbl.up >= 2 then dbl.ready = true end
   elseif phase == "dbl" then
     if P.left then cursor = (cursor + 1) % 4 + 2; sfx("move") end
     if P.right then cursor = cursor % 4 + 2; sfx("move") end
@@ -1387,8 +1420,8 @@ local function update_table()
     if k and k >= 2 and k <= 5 then double_pick(k)
     elseif P.fire or P.fire2 then double_pick(cursor) end
   elseif phase == "dbl_show" then
-    if P.fire2 and win > 0 and dbl.round < 3 then
-      double_up()
+    if P.fire and win > 0 and dbl.round < 3 then
+      dbl.ask()
     elseif P.fire or P.fire2 or P.key == "0" or P.key == "#" then
       collect()
     end
@@ -1817,7 +1850,8 @@ end
 local function draw_pay(h)
   local col, row = (h - 1) // 6, (h - 1) % 6
   local x, y = 8 + col * 104, 17 + row * 8
-  local hi = phase == "result" and result == h and win > 0 and flash < 20
+  local hi = (phase == "result" and flash < 20
+    or phase == "ask" and dbl.round == 0) and result == h and win > 0
   rectfill(x - 2, y - 1, 100, 8, hi and YELLOW or BG)
   local ink = YELLOW
   if h == p.wish and not p.wish_done then ink = LIGHT_GREEN end
@@ -1899,6 +1933,18 @@ local function draw_msg()
     center("THE SPYGLASS SEES " .. card_words(deck[#deck]), 145, DARK_YELLOW)
     return
   end
+  if phase == "ask" then
+    center("YOU HAVE " .. fmt(win) .. ". "
+      .. (dbl.round > 0 and "DOUBLE AGAIN?" or "DOUBLE UP?"), 136, YELLOW)
+    -- the picked button is yellow, like a HELD tag
+    for i = 1, 2 do
+      local x, b = i == 1 and 32 or 136, i == 1 and "TAKE THE WIN" or "DOUBLE UP"
+      local on = dbl.sel == i
+      rectfill(x, 145, 88, 14, on and YELLOW or BLACK)
+      print(b, x + 44 - #b * 3, 148, on and DARK_BLUE or WHITE)
+    end
+    return
+  end
   if phase == "dbl" then
     center("DOUBLE UP " .. fmt(win), 137, YELLOW, 2)
     center("PICK A CARD HIGHER THAN THE HOUSE", 153, WHITE)
@@ -1936,16 +1982,18 @@ local function draw_hint()
       or "FIRE 1 DRAWS   FIRE 2 HOLDS"
   elseif phase == "result" then
     if p.sails > 0 and not p.twist.stud then
-      s = win > 0 and "UP REDRAWS  FIRE 1 TAKES  FIRE 2 DOUBLES"
+      s = win > 0 and "UP REDRAWS  FIRE 2 TAKES  FIRE 1 DOUBLE?"
         or "UP REDRAWS   FIRE 1 GOES ON"
     else
-      s = win > 0 and "FIRE 1 TAKES IT   FIRE 2 DOUBLES UP"
+      s = win > 0 and "FIRE 2 TAKES IT   FIRE 1 DOUBLE UP?"
         or "FIRE 1 GOES ON"
     end
+  elseif phase == "ask" then
+    s = "STICK MOVES  FIRE 1 PICKS  FIRE 2 TAKES"
   elseif phase == "dbl" then
     s = "PICK WITH THE STICK AND FIRE"
   elseif phase == "dbl_show" then
-    s = (win > 0 and dbl.round < 3) and "FIRE 1 TAKES IT   FIRE 2 DOUBLES AGAIN"
+    s = (win > 0 and dbl.round < 3) and "FIRE 2 TAKES IT   FIRE 1 DOUBLE AGAIN?"
       or "FIRE 1 GOES ON"
   elseif phase == "deal" and p.used == 1 and p.captain then
     s = CAPTAIN[p.twists[1]].short
@@ -2281,12 +2329,12 @@ local HELP = {
     "hold cards too. Stick down looks in",
     "the chest.",
     "",
-    "After a win, fire 1 takes it. Fire 2",
-    "doubles it if you beat the house.",
+    "After a win, fire 2 takes it. Fire 1",
+    "asks if you want to double up. Pick",
+    "DOUBLE UP with the stick, then fire 1.",
     "",
-    "On a USB pad, B is fire 1 and A is",
-    "fire 2. On a keyboard, Enter or X",
-    "draws and Space or Z holds."},
+    "Pad B, Enter and X are fire 1.",
+    "Pad A, Space and Z are fire 2."},
 }
 local help_page = 1
 
@@ -2350,7 +2398,10 @@ update_sprites = function()
     else
       sprite(8)
     end
-    roger(214, 18, (phase == "result" or phase == "dbl_show") and win > 0)
+    -- Roger leans in to the question, and grins at DOUBLE UP
+    roger(214, phase == "ask" and 22 or 18,
+      (phase == "result" or phase == "dbl_show") and win > 0
+        or phase == "ask" and dbl.sel == 2)
   elseif scene == "shop" then
     if shop_row == 1 then frame(CX[shop_col], 30, 40, 44, true)
     elseif shop_row == 2 then
@@ -2496,6 +2547,8 @@ M.peek = function()
   view.port, view.run, view.cursor, view.t = p, run, cursor, scene_t
   view.grabbed, view.hidden, view.result, view.win = grabbed, hidden, result, win
   view.shop_row, view.shop_col, view.look = shop_row, shop_col, look
+  view.ask, view.ready = phase == "ask" and dbl.sel or 0, dbl.ready
+  view.round = dbl.round
   return view
 end
 

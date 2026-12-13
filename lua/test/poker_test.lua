@@ -438,7 +438,7 @@ local BOT_LIKES = {spot = 6, rum = 5, glass = 4, horn = 3, bell = 3,
   kipper = 2, bunk = 2, poster = 2, sail = 3, map = 2, clam = 2,
   patch = 1, peg = 2, keg = 1, coin = 1, marked = 1, eye = 1,
   spyglass = 1, compass = 2}
-local want, presses, by_stick
+local want, presses, by_stick, bot_double
 local shop_plan, shop_tries, last_shop
 local looked = 0
 local function shop_input(V, P)
@@ -540,12 +540,22 @@ local function bot_input()
       if V.port.sails > 0 and V.win == 0 and not V.port.twist.stud then
         P.up = true
       elseif V.win > 0 and V.win < 6 and math.random(4) == 1 then
-        P.fire2 = true                    -- fire 2 doubles up
-      else P.fire = true end              -- fire 1 takes it
+        bot_double = true; P.fire = true  -- fire 1 asks, to double up
+      elseif V.win > 0 and math.random(2) == 1 then
+        bot_double = false; P.fire = true -- fire 1 asks, to take it
+      else P.fire2 = true end             -- fire 2 takes it (or goes on)
+    elseif V.phase == "ask" then
+      -- DOUBLE UP? starts on TAKE THE WIN. (Fire 1 counts once the
+      -- question has been up a moment.)
+      if bot_double and V.ask == 1 then P.right = true
+      else P.fire = true end
     elseif V.phase == "dbl" then
       P.key = tostring(math.random(2, 5))
     elseif V.phase == "dbl_show" then
-      P.fire = true
+      if V.win > 0 and V.win < 12 and V.round < 3
+          and math.random(4) == 1 then
+        bot_double = true; P.fire = true  -- double again, asked first
+      else P.fire2 = true end
     end
   elseif V.scene == "shop" then
     shop_input(V, P)
@@ -776,19 +786,26 @@ end
 G.set_input(nil)
 
 -- the buttons at the table: fire 2 holds the card in the corners and
--- fire 1 draws. After a win, fire 2 doubles up and fire 1 takes it.
+-- fire 1 draws. After a win, fire 2 takes it and fire 1 asks DOUBLE
+-- UP? first, with TAKE THE WIN picked.
 do
-  local press = {}
-  local function presser()
-    local P = G.P
-    for k in pairs(P) do P[k] = nil end
-    for k, v in pairs(press) do P[k] = v; press[k] = nil end
-  end
-  local function step(button)
-    G.set_input(presser)
-    press[button] = true
-    update(); draw(false)
+  -- buttons for n updates (1 if not given): a name, or a table of them
+  local function step(b, n)
+    local t = type(b) == "table" and b or {[b] = true}
+    G.set_input(function()
+      local P = G.P
+      for k in pairs(P) do P[k] = nil end
+      for k, v in pairs(t) do P[k] = v end
+    end)
+    for _ = 1, n or 1 do update(); draw(false) end
     G.set_input(bot_input)
+  end
+  local function phase() return G.peek().phase end
+  local function a_win()
+    G.set_input(bot_input)
+    return play_until(function(V)
+      return V.scene == "table" and V.phase == "result" and V.win > 0
+    end)
   end
   G.set_input(bot_input)
   local V = play_until(function(V, last)
@@ -806,22 +823,144 @@ do
     step("fire")
     check(G.peek().phase == "draw", "fire 1 didn't draw")
   end
-  for _, b in ipairs{"fire2", "fire"} do
-    V = play_until(function(V)
-      return V.scene == "table" and V.phase == "result" and V.win > 0
-        and V.t > 0
-    end)
-    check(V ~= nil, "a win to try " .. b .. " on")
+  -- fire 2 takes a win
+  V = a_win()
+  check(V ~= nil, "a win for fire 2")
+  if V then
+    step("fire2")
+    check(phase() == "count", "fire 2 after a win went to " .. phase())
+  end
+  -- fire 1 asks, starting on TAKE THE WIN, and fire 2 there takes it
+  V = a_win()
+  check(V ~= nil, "a win for fire 1")
+  if V then
+    step("fire")
+    check(phase() == "ask", "fire 1 after a win went to " .. phase())
+    check(G.peek().ask == 1, "the question didn't start on TAKE THE WIN")
+    step("fire2")
+    check(phase() == "count", "fire 2 in the question went to " .. phase())
+  end
+  -- mashing fire 1 after a win takes it, and never doubles up
+  for _ = 1, 3 do
+    V = a_win()
     if V then
-      step(b)
-      local ph = G.peek().phase
-      if b == "fire2" then
-        check(ph == "dbl", "fire 2 after a win went to " .. tostring(ph))
-      else
-        check(ph == "count", "fire 1 after a win went to " .. tostring(ph))
+      local n, doubled, took = 0, false, false
+      G.set_input(function()
+        local P = G.P
+        for k in pairs(P) do P[k] = nil end
+        n = n + 1   -- 15 presses a second, two updates down, two up
+        if n % 4 == 1 then P.fire, P.fire_down = true, true
+        elseif n % 4 == 2 then P.fire_down = true end
+      end)
+      for _ = 1, 200 do
+        update(); draw(false)
+        local ph = phase()
+        if ph == "dbl" then doubled = true end
+        if ph == "count" then took = true break end
+      end
+      G.set_input(bot_input)
+      check(not doubled, "mashing fire 1 doubled up")
+      check(took, "mashing fire 1 didn't take the win")
+    end
+  end
+  -- a fire 1 press from before the question, held or bouncing, does
+  -- nothing. Fire 1 does what's picked once it's been let go.
+  V = a_win()
+  check(V ~= nil, "a win for a held fire 1")
+  if V then
+    step("fire")
+    step("right")
+    check(G.peek().ask == 2, "the stick didn't move to DOUBLE UP")
+    step("fire")
+    check(phase() == "ask", "a quick second fire 1 (a bounce) answered")
+    step({fire = true, fire_down = true}, 60)
+    check(phase() == "ask", "a held fire 1 answered the question")
+    step({}, 2)
+    step("fire")
+    check(phase() == "dbl", "fire 1 on DOUBLE UP went to " .. phase())
+  end
+  -- after a double up that wins, fire 1 asks again (DOUBLE AGAIN?) and
+  -- fire 2 takes it
+  local asked, took2 = false, false
+  for _ = 1, 80 do
+    if asked and took2 then break end
+    V = a_win()
+    if not V then break end
+    step("fire"); step({}, 12); step("right"); step("fire")
+    if phase() == "dbl" then
+      step({key = "2"})
+      local W = G.peek()
+      if W.phase == "dbl_show" and W.win > 0 and W.round < 3 then
+        if not asked then
+          step("fire")
+          check(phase() == "ask" and G.peek().ask == 1,
+            "fire 1 after a double-up win went to " .. phase())
+          step({}, 12); step("fire")
+          check(phase() == "count", "fire 1 on TAKE THE WIN went to " .. phase())
+          asked = true
+        else
+          step("fire2")
+          check(phase() == "count", "fire 2 after a double-up win went to "
+            .. phase())
+          took2 = true
+        end
       end
     end
   end
+  check(asked and took2, "no double-up wins to try")
+
+  -- the same through the real buttons, read with btn and btnp. Fire 1
+  -- held from the win screen, bouncing while held and as it's let go,
+  -- doesn't answer. Then Enter on a keyboard, held with key repeat.
+  local down, hit = {}, {}
+  local old_btn, old_btnp, old_key = _G.btn, _G.btnp, _G.key
+  _G.btn = function(b) return down[b] or false end
+  _G.btnp = function(b) local h = hit[b]; hit[b] = nil; return h or false end
+  _G.key = function(k) return down[k] or false end
+  local function tick(n)
+    for _ = 1, n or 1 do update(); draw(false) end
+  end
+  V = a_win()
+  check(V ~= nil, "a win for the real buttons")
+  if V then
+    G.set_input(nil)
+    down.fire, hit.fire = true, true
+    tick()
+    check(phase() == "ask", "btn fire 1 after a win went to " .. phase())
+    hit.right = true; tick()
+    check(G.peek().ask == 2, "btnp right didn't move to DOUBLE UP")
+    for i = 1, 60 do
+      if i % 15 == 0 then hit.fire = true end
+      tick()
+    end
+    check(phase() == "ask", "a held, bouncing fire 1 answered the question")
+    down.fire = false; tick()
+    down.fire, hit.fire = true, true; tick()
+    check(phase() == "ask", "a bounce as fire 1 was let go answered")
+    down.fire = false; tick(2)
+    down.fire, hit.fire = true, true; tick()
+    check(phase() == "dbl", "btn fire 1 on DOUBLE UP went to " .. phase())
+    down.fire = false
+    G.set_input(bot_input)
+  end
+  V = a_win()
+  check(V ~= nil, "a win for Enter")
+  if V then
+    G.set_input(nil)
+    down["return"] = true; keypressed("return"); tick()
+    check(phase() == "ask", "Enter after a win went to " .. phase())
+    for i = 1, 40 do
+      if i % 5 == 0 then keypressed("return") end
+      tick()
+    end
+    check(phase() == "ask", "a held Enter answered the question")
+    down["return"] = false; tick(2)
+    down["return"] = true; keypressed("return"); tick()
+    check(phase() == "count", "Enter on TAKE THE WIN went to " .. phase())
+    down["return"] = false
+    G.set_input(bot_input)
+  end
+  _G.btn, _G.btnp, _G.key = old_btn, old_btnp, old_key
 end
 G.set_input(nil)
 
