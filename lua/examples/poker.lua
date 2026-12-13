@@ -502,8 +502,11 @@ end
 local P = {}
 local typed = {}          -- keyboard presses since the last update
 local hold_dir, hold_t = nil, 0
+-- Fire 1 (a pad's B, Enter or X) moves the game on: it draws, takes
+-- a win and sets sail. Fire 2 (a pad's A, space or Z) picks the thing
+-- in the yellow corners: it holds a card, doubles up, buys and sells.
 local KEYS = {left = "left", right = "right", up = "up", down = "down",
-  space = "fire", z = "fire", ["return"] = "fire2", x = "fire2"}
+  ["return"] = "fire", x = "fire", space = "fire2", z = "fire2"}
 
 function keypressed(key)
   if KEYS[key] then typed[#typed + 1] = KEYS[key]
@@ -1346,18 +1349,18 @@ local function update_table()
       local n = #run.chest
       if P.left then look = (look + n - 2) % n + 1; mark("msg") end
       if P.right then look = look % n + 1; mark("msg") end
-      if P.up or P.fire then look = 0; mark("msg"); mark("hint") end
+      if P.up or P.fire2 then look = 0; mark("msg"); mark("hint") end
     else
       if P.left then cursor = (cursor + 3) % 5 + 1; sfx("move") end
       if P.right then cursor = cursor % 5 + 1; sfx("move") end
-      if P.fire then toggle(cursor) end
+      if P.fire2 then toggle(cursor) end
       if P.down and #run.chest > 0 then
         look = 1; sfx("move"); mark("msg"); mark("hint")
       end
     end
     local k = tonumber(P.key or "")
     if k and k >= 1 and k <= 5 then cursor = k; look = 0; toggle(k) end
-    if P.fire2 or P.key == "0" or P.key == "#" then draw_cards() end
+    if P.fire or P.key == "0" or P.key == "#" then draw_cards() end
   elseif phase == "result" then
     flash = (flash + 1) % 40
     if result > 0 and (flash == 0 or flash == 20) then
@@ -1372,9 +1375,9 @@ local function update_table()
       for h = 1, NHANDS do mark("pay" .. h) end
       mark("msg"); mark("hint")
       sfx("hold")
-    elseif P.fire and win > 0 then
+    elseif P.fire2 and win > 0 then
       double_up()
-    elseif P.fire2 or P.key == "0" or P.key == "#" or (P.fire and win == 0) then
+    elseif P.fire or P.key == "0" or P.key == "#" or (P.fire2 and win == 0) then
       collect()
     end
   elseif phase == "dbl" then
@@ -1384,9 +1387,9 @@ local function update_table()
     if k and k >= 2 and k <= 5 then double_pick(k)
     elseif P.fire or P.fire2 then double_pick(cursor) end
   elseif phase == "dbl_show" then
-    if P.fire and win > 0 and dbl.round < 3 then
+    if P.fire2 and win > 0 and dbl.round < 3 then
       double_up()
-    elseif P.fire2 or P.fire or P.key == "0" or P.key == "#" then
+    elseif P.fire or P.fire2 or P.key == "0" or P.key == "#" then
       collect()
     end
   elseif phase == "count" then
@@ -1538,7 +1541,7 @@ end
 
 -- ---- the bumboat (the shop) --------------------------------------
 local shop_row, shop_col = 1, 1
-local selling = 0      -- the chest slot asked about, waiting for fire
+local selling = 0      -- the chest slot asked about, waiting for fire 2
 local shop_msg, shop_msg_col = nil, WHITE
 
 local function price(item)
@@ -1719,7 +1722,8 @@ local function update_shop()
   if P.right then col = col + 1 end
   if col < 1 then col = n elseif col > n then col = 1 end
   col = math.max(1, math.min(n, col))
-  if P.fire2 or P.key == "#" then
+  if P.fire or P.key == "#" then
+    -- fire 1 goes to SET SAIL, and from there sails
     if row == 3 and col == 2 then
       return "sail"
     end
@@ -1737,7 +1741,8 @@ local function update_shop()
     shop_row, shop_col = 1, k
     mark("desc")
     buy(k)
-  elseif P.fire then
+  elseif P.fire2 then
+    -- fire 2 buys, sells, haggles or sails, whatever is in the corners
     if row == 1 then
       buy(col)
     elseif row == 2 then
@@ -1746,7 +1751,7 @@ local function update_shop()
         sell(col)
       else
         selling = col
-        shop_say("FIRE AGAIN TO SELL IT FOR "
+        shop_say("FIRE 2 AGAIN TO SELL IT FOR "
           .. sell_price(run.chest[col]), YELLOW)
       end
     elseif col == 1 then
@@ -1928,20 +1933,20 @@ local function draw_hint()
   local s = ""
   if phase == "hold" then
     s = look > 0 and "STICK UP GOES BACK TO THE CARDS"
-      or "FIRE HOLDS   FIRE 2 DRAWS"
+      or "FIRE 1 DRAWS   FIRE 2 HOLDS"
   elseif phase == "result" then
     if p.sails > 0 and not p.twist.stud then
-      s = win > 0 and "UP DRAWS AGAIN  FIRE DOUBLES  FIRE 2 TAKES"
-        or "UP DRAWS AGAIN   FIRE 2 GOES ON"
+      s = win > 0 and "UP REDRAWS  FIRE 1 TAKES  FIRE 2 DOUBLES"
+        or "UP REDRAWS   FIRE 1 GOES ON"
     else
-      s = win > 0 and "FIRE DOUBLES UP   FIRE 2 TAKES IT"
-        or "FIRE 2 GOES ON"
+      s = win > 0 and "FIRE 1 TAKES IT   FIRE 2 DOUBLES UP"
+        or "FIRE 1 GOES ON"
     end
   elseif phase == "dbl" then
     s = "PICK WITH THE STICK AND FIRE"
   elseif phase == "dbl_show" then
-    s = (win > 0 and dbl.round < 3) and "FIRE DOUBLES AGAIN   FIRE 2 TAKES IT"
-      or "FIRE 2 GOES ON"
+    s = (win > 0 and dbl.round < 3) and "FIRE 1 TAKES IT   FIRE 2 DOUBLES AGAIN"
+      or "FIRE 1 GOES ON"
   elseif phase == "deal" and p.used == 1 and p.captain then
     s = CAPTAIN[p.twists[1]].short
   end
@@ -2144,7 +2149,7 @@ DRAW.shop = function(all)
   if take("shop_hint") then
     rectfill(0, 180, 256, 10, BG)
     if shop_msg then center(shop_msg, 181, shop_msg_col)
-    else center("FIRE BUYS OR SELLS   FIRE 2 SETS SAIL", 181, CYAN) end
+    else center("FIRE 1 SETS SAIL   FIRE 2 BUYS OR SELLS", 181, CYAN) end
   end
 end
 end
@@ -2182,7 +2187,7 @@ DRAW.victory = function(all)
     if run.best_hand > 0 then
       center("BIGGEST HAND " .. fmt(run.best_hand), 116, GRAY)
     end
-    center("FIRE SAILS ON INTO UNCHARTED", 160, CYAN)
+    center("FIRE 1 SAILS ON INTO UNCHARTED", 160, CYAN)
     center("WATERS.  FIRE 2 RETIRES.", 170, CYAN)
   end
 end
@@ -2271,17 +2276,17 @@ local HELP = {
     "Roger wants one hand at each port.",
     "Make it and he pays you pearls."},
   {"CONTROLS",
-    "Stick left and right picks a card.",
-    "Fire holds it and fire 2 draws.",
-    "Keys 1 to 5 hold cards too.",
+    "Fire 1 draws. Fire 2 holds the card",
+    "in the yellow corners. Keys 1 to 5",
+    "hold cards too. Stick down looks in",
+    "the chest.",
     "",
-    "After a win, fire doubles it up.",
-    "Pick a card that beats the house.",
-    "Stick down looks in the chest.",
+    "After a win, fire 1 takes it. Fire 2",
+    "doubles it if you beat the house.",
     "",
-    "On a USB pad, B is fire and A is",
-    "fire 2. On a keyboard, use the",
-    "arrows with Z and X."},
+    "On a USB pad, B is fire 1 and A is",
+    "fire 2. On a keyboard, Enter or X",
+    "draws and Space or Z holds."},
 }
 local help_page = 1
 
@@ -2292,7 +2297,7 @@ DRAW.help = function(all)
     center(page[1], 8, YELLOW, 2)
     for i = 2, #page do center(page[i], 20 + i * 11, WHITE) end
     center(help_page .. " OF " .. #HELP, 170, GRAY)
-    center("FIRE TURNS THE PAGE", 180, CYAN)
+    center("FIRE 1 TURNS THE PAGE", 180, CYAN)
   end
 end
 

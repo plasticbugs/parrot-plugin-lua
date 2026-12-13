@@ -438,7 +438,7 @@ local BOT_LIKES = {spot = 6, rum = 5, glass = 4, horn = 3, bell = 3,
   kipper = 2, bunk = 2, poster = 2, sail = 3, map = 2, clam = 2,
   patch = 1, peg = 2, keg = 1, coin = 1, marked = 1, eye = 1,
   spyglass = 1, compass = 2}
-local want, presses
+local want, presses, by_stick
 local shop_plan, shop_tries, last_shop
 local looked = 0
 local function shop_input(V, P)
@@ -492,13 +492,13 @@ local function shop_input(V, P)
   if what == "buy" then row, col = 1, k
   elseif what == "sell" then row, col = 2, k
   elseif what == "haggle" then row, col = 3, 1
-  else P.fire2 = true; return end
+  else P.fire = true; return end    -- fire 1: to SET SAIL, then sail
   if V.shop_row > row then P.up = true
   elseif V.shop_row < row then P.down = true
   elseif V.shop_col > col then P.left = true
   elseif V.shop_col < col then P.right = true
   else
-    P.fire = true
+    P.fire2 = true                    -- fire 2: buy, sell or haggle
     if what ~= "sell" or shop_plan.fired then shop_plan = nil
     else shop_plan.fired = true end
   end
@@ -514,6 +514,7 @@ local function bot_input()
       if not want then
         want = allowed(bot_holds(V.hand, G.rules, V), V)
         presses = 0
+        by_stick = math.random(2) == 1   -- the stick and fire 2, or keys
         looked = (#V.run.chest > 0 and math.random(6) == 1) and 1 or 0
       end
       if looked > 0 then
@@ -524,23 +525,27 @@ local function bot_input()
         return
       end
       for i = 1, 5 do
-        if (V.held[i] or false) ~= want[i] and presses < 10 then
+        if (V.held[i] or false) ~= want[i] and presses < 40 then
           presses = presses + 1
-          P.key = tostring(i)
+          if not by_stick then P.key = tostring(i)
+          elseif V.cursor < i then P.right = true
+          elseif V.cursor > i then P.left = true
+          else P.fire2 = true end
           return
         end
       end
-      P.fire2 = true
+      P.fire = true                       -- fire 1 draws
       want = nil
     elseif V.phase == "result" then
       if V.port.sails > 0 and V.win == 0 and not V.port.twist.stud then
         P.up = true
-      elseif V.win > 0 and V.win < 6 and math.random(4) == 1 then P.fire = true
-      else P.fire2 = true end
+      elseif V.win > 0 and V.win < 6 and math.random(4) == 1 then
+        P.fire2 = true                    -- fire 2 doubles up
+      else P.fire = true end              -- fire 1 takes it
     elseif V.phase == "dbl" then
       P.key = tostring(math.random(2, 5))
     elseif V.phase == "dbl_show" then
-      P.fire2 = true
+      P.fire = true
     end
   elseif V.scene == "shop" then
     shop_input(V, P)
@@ -769,6 +774,87 @@ if V then
   card_files["POKERRUN.SAV"] = good
 end
 G.set_input(nil)
+
+-- the buttons at the table: fire 2 holds the card in the corners and
+-- fire 1 draws. After a win, fire 2 doubles up and fire 1 takes it.
+do
+  local press = {}
+  local function presser()
+    local P = G.P
+    for k in pairs(P) do P[k] = nil end
+    for k, v in pairs(press) do P[k] = v; press[k] = nil end
+  end
+  local function step(button)
+    G.set_input(presser)
+    press[button] = true
+    update(); draw(false)
+    G.set_input(bot_input)
+  end
+  G.set_input(bot_input)
+  local V = play_until(function(V, last)
+    return V.scene == "table" and V.phase == "hold" and last == "table/deal"
+      and not V.port.twist.kraken
+  end)
+  check(V ~= nil, "a hand to try the buttons on")
+  if V then
+    local c = V.cursor
+    local was = V.held[c] or false
+    step("fire2")
+    check((G.peek().held[c] or false) ~= was, "fire 2 didn't hold a card")
+    step("fire2")
+    check((G.peek().held[c] or false) == was, "fire 2 didn't let a card go")
+    step("fire")
+    check(G.peek().phase == "draw", "fire 1 didn't draw")
+  end
+  for _, b in ipairs{"fire2", "fire"} do
+    V = play_until(function(V)
+      return V.scene == "table" and V.phase == "result" and V.win > 0
+        and V.t > 0
+    end)
+    check(V ~= nil, "a win to try " .. b .. " on")
+    if V then
+      step(b)
+      local ph = G.peek().phase
+      if b == "fire2" then
+        check(ph == "dbl", "fire 2 after a win went to " .. tostring(ph))
+      else
+        check(ph == "count", "fire 1 after a win went to " .. tostring(ph))
+      end
+    end
+  end
+end
+G.set_input(nil)
+
+-- pressing only fire 1 keeps the game going: it plays hands, leaves
+-- the bumboat, walks the plank and starts again
+do
+  local n, seen = 0, {}
+  G.set_input(function()
+    local P = G.P
+    for k in pairs(P) do P[k] = nil end
+    n = n + 1
+    if n % 2 == 0 then P.fire = true end
+  end)
+  card_files["POKERRUN.SAV"] = nil
+  G.to_title()
+  local trail = {}
+  for u = 1, 30000 do
+    pause()
+    update()
+    local sc = G.peek().scene
+    if trail[#trail] ~= sc then trail[#trail + 1] = sc; seen[sc] = true end
+    if seen.over and #trail > 12 then
+      log("fire 1 alone: " .. u .. " updates, " .. table.concat(trail, " "))
+      break
+    end
+  end
+  G.set_input(nil)
+  for _, sc in ipairs{"shop", "port", "table", "over", "title"} do
+    check(seen[sc], "fire 1 alone never got to " .. sc .. ": "
+      .. table.concat(trail, " ", 1, math.min(#trail, 12)))
+  end
+  check(#trail > 12, "fire 1 alone got stuck: " .. table.concat(trail, " "))
+end
 
 -- the title's menu leads to how to play, and back
 do
