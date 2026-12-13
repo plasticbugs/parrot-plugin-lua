@@ -11,6 +11,7 @@
 
 -- ---- without the cart: the functions the game calls, doing nothing
 local on_cart = rawget(_G, "cls") ~= nil
+local log = print
 if not on_cart then
   local nothing = function() end
   for _, n in ipairs{"cls", "pset", "line", "rect", "rectfill", "circ",
@@ -18,7 +19,7 @@ if not on_cart then
       "noise", "mute", "menu_note"} do
     _G[n] = nothing
   end
-  _G.print = rawget(_G, "print")
+  _G.print = nothing
   _G.image = function(rows) return {w = #rows[1], h = #rows} end
   _G.btn = function() return false end
   _G.btnp = function() return false end
@@ -64,7 +65,7 @@ local function check(ok, what)
   checks = checks + 1
   if not ok then
     failures = failures + 1
-    if failures <= 20 then print("FAIL: " .. what) end
+    if failures <= 20 then log("FAIL: " .. what) end
   end
 end
 
@@ -306,9 +307,180 @@ local seen = 0
 for k = 0, 11 do if kinds[k] then seen = seen + 1 end end
 check(seen >= 9, "random hands covered only " .. seen .. " kinds")
 
+-- ---- bots play whole voyages through update() and draw() --------
+-- A fair strategy for Jacks or Better, with wild cards held.
+local function bot_holds(h, R, V)
+  local want = {false, false, false, false, false}
+  local v = G.evaluate(h, R)
+  if v ~= 0 and v <= H.STRAIGHT then
+    for i = 1, 5 do want[i] = true end
+    return want
+  end
+  local function rank(i) return h[i] >> 2 end
+  local function suit(i) return h[i] & 3 end
+  local nat, nw = {}, 0
+  for i = 1, 5 do
+    if G.is_wild(h[i], R) then want[i] = true; nw = nw + 1
+    elseif rank(i) <= 14 then nat[#nat + 1] = i end
+  end
+  local function hold(list)
+    for _, i in ipairs(list) do want[i] = true end
+    return want
+  end
+  local function suited(minrank)
+    local by, best = {}, {}
+    for _, i in ipairs(nat) do
+      if rank(i) >= minrank then
+        local s = suit(i)
+        by[s] = by[s] or {}
+        table.insert(by[s], i)
+      end
+    end
+    for _, l in pairs(by) do if #l > #best then best = l end end
+    return best
+  end
+  local byrank, sets = {}, {}
+  for _, i in ipairs(nat) do
+    local r = rank(i)
+    byrank[r] = byrank[r] or {}
+    table.insert(byrank[r], i)
+  end
+  for r, l in pairs(byrank) do
+    if #l >= 2 then sets[#sets + 1] = {r = r, list = l} end
+  end
+  table.sort(sets, function(a, b)
+    if #a.list ~= #b.list then return #a.list > #b.list end
+    return a.r > b.r
+  end)
+  local royal = suited(10)
+  if #royal >= 3 and #royal + nw >= 4 then return hold(royal) end
+  if #sets > 0 then
+    if #sets[1].list >= 3 or #sets >= 2 then
+      for _, st in ipairs(sets) do hold(st.list) end
+      return want
+    end
+    if sets[1].r >= R.minpair or nw > 0 then return hold(sets[1].list) end
+  end
+  local flush = suited(2)
+  if #flush + nw >= 4 then return hold(flush) end
+  if #sets > 0 then return hold(sets[1].list) end
+  local run
+  for low = 1, 10 do
+    local l = {}
+    for _, i in ipairs(nat) do
+      local r = rank(i)
+      if low == 1 and r == 14 then r = 1 end
+      if r >= low and r <= low + 4 then l[#l + 1] = i end
+    end
+    if #l + nw >= 4 and (not run or #l > #run) then run = l end
+  end
+  if run then return hold(run) end
+  if #royal >= 2 and #royal + nw >= 3 then return hold(royal) end
+  local high = {}
+  for _, i in ipairs(nat) do
+    if rank(i) >= R.minpair then high[#high + 1] = i end
+  end
+  table.sort(high, function(a, b) return rank(a) < rank(b) end)
+  for k = 1, math.min(2, #high) do want[high[k]] = true end
+  return want
+end
+M_bot_holds = bot_holds
+
+-- The captains' limits: the kraken's card, Grabby's two.
+local function allowed(want, V)
+  if V.grabbed and V.grabbed > 0 then want[V.grabbed] = false end
+  if V.port and V.port.twist.grabby then
+    local n = 0
+    for i = 1, 5 do
+      if want[i] then
+        n = n + 1
+        if n > 2 then want[i] = false end
+      end
+    end
+  end
+  return want
+end
+
+-- One update's presses for the bot.
+local want, presses
+local function bot_input()
+  local P = G.P
+  for k in pairs(P) do P[k] = nil end
+  local V = G.peek()
+  if V.scene == "table" then
+    if V.phase == "hold" then
+      if not want then
+        want = allowed(bot_holds(V.hand, G.rules, V), V)
+        presses = 0
+      end
+      for i = 1, 5 do
+        if (V.held[i] or false) ~= want[i] and presses < 10 then
+          presses = presses + 1
+          if presses % 2 == 1 then P.key = tostring(i) end
+          return
+        end
+      end
+      P.fire2 = true
+      want = nil
+    elseif V.phase == "result" then
+      P.fire2 = true
+    end
+  elseif V.t > 20 and V.t % 3 == 0 then
+    if V.scene == "victory" then P.fire2 = true else P.fire = true end
+  end
+end
+
+-- n voyages: how far each got. A voyage that runs on and on is
+-- stuck.
+local function voyages(n, draw_too)
+  G.set_input(bot_input)
+  local reached, wins, frames = {}, 0, 0
+  local done = 0
+  local last_scene
+  local limit = 60 * 60 * 60     -- an hour of play
+  local start_frame = 0
+  while done < n do
+    update()
+    if draw_too then draw(frames == 0) end
+    frames = frames + 1
+    local V = G.peek()
+    if V.scene ~= last_scene then
+      if V.scene == "over" or V.scene == "victory" then
+        local r = V.run
+        local s = (r.isle - 1) * 2 + r.stage
+        reached[#reached + 1] = s
+        if V.scene == "victory" then wins = wins + 1 end
+        done = done + 1
+      elseif V.scene == "port" and last_scene == "title" then
+        start_frame = frames
+      end
+      last_scene = V.scene
+    end
+    if frames - start_frame > limit then
+      check(false, "a voyage was still going after an hour of play")
+      break
+    end
+  end
+  G.set_input(nil)
+  return reached, wins, frames
+end
+
+local N_VOYAGES = on_cart and 2 or 60
+local reached, wins, frames = voyages(N_VOYAGES, true)
+check(#reached == N_VOYAGES, "voyages finished: " .. #reached)
+local hist = {}
+for _, s in ipairs(reached) do
+  local isle = (s + 1) // 2
+  hist[isle] = (hist[isle] or 0) + 1
+end
+local line = {}
+for i = 1, 9 do line[#line + 1] = i .. ":" .. (hist[i] or 0) end
+log("voyages: " .. #reached .. ", won " .. wins .. ", ended on islands "
+  .. table.concat(line, " ") .. " (" .. frames .. " updates)")
+
 local summary = string.format("poker test: %d checks, %d failed",
   checks, failures)
-print(summary)
+log(summary)
 if on_cart then
   menu_note(failures == 0 and "poker test passed" or "poker test FAILED")
   function update() end

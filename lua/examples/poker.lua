@@ -1,8 +1,10 @@
 -- poker.lua: Pieces of Eight, video poker
 -- with a parrot.
 --
--- Stage 1: the machine. Five card draw,
--- Jacks or Better, credits and a bet.
+-- Stage 2: a voyage of eight islands.
+-- Each port asks a toll, paid with the
+-- loot from a few deals. Captains bend
+-- the rules.
 --
 -- The stick picks a card, fire holds it
 -- and the other fire button deals and
@@ -320,6 +322,7 @@ local BACK_PIC = pic{
 local SH_TL, SH_TR, SH_BL, SH_BR = 1, 2, 3, 4
 local SH_POLLY_G, SH_POLLY_R, SH_POLLY_Y = 5, 6, 7
 local SH_POLLY_G2, SH_POLLY_Y2 = 8, 9
+local SH_TENTACLE = 10
 
 local function corner(flip_x, flip_y)
   local rows = {}
@@ -389,6 +392,24 @@ local POLLY_OPEN = {   -- the yellow layer with the beak open
   "................",
   "................"}
 
+local TENTACLE = {
+  "....##..........",
+  "...####.........",
+  "..##..##........",
+  "..#....##.......",
+  "........#.......",
+  "........##......",
+  ".........#......",
+  ".........##.....",
+  "........##......",
+  ".......##.......",
+  "......##........",
+  ".....##.........",
+  ".....###........",
+  "......####......",
+  "........#####...",
+  "..........######"}
+
 local function layer(rows, ch)
   local t = {}
   for i, r in ipairs(rows) do
@@ -407,6 +428,7 @@ local function make_shapes()
   shape(SH_POLLY_Y, layer(POLLY, "y"))
   shape(SH_POLLY_G2, layer(POLLY_FLAP, "g"))
   shape(SH_POLLY_Y2, layer(POLLY_OPEN, "y"))
+  shape(SH_TENTACLE, TENTACLE)
   zoom(true)
 end
 
@@ -504,42 +526,231 @@ local function read_input()
   return P
 end
 M.read_input = read_input
+M.P = P
+local input = read_input
+-- (the test script plays with a function of its own)
+M.set_input = function(f) input = f or read_input end
 
 -- ---- what's on the screen ---------------------------------------
 -- Draw only what changed: each part of the screen has a name, and
--- mark() asks for it to be drawn again.
+-- mark() asks for it to be drawn again. A new scene is drawn whole.
 local dirty = {}
 local function mark(name) dirty[name] = true end
-local scene = "table"
+local function take(name)
+  if dirty[name] then dirty[name] = nil; return true end
+  return false
+end
+local scene = "title"
 local shown_scene
+local scene_t = 0       -- updates since the scene began
+local function go(s)
+  scene, scene_t = s, 0
+  for k in pairs(dirty) do dirty[k] = nil end
+end
 
--- ---- the machine ------------------------------------------------
-local credits, bet = 100, 1
-local deck, hand, held = {}, {}, {}
-local face = {}       -- face[i]: the card shows its face
-local phase = "ready" -- ready, deal, hold, draw, result
-local cursor = 1
-local timer = 0
+local function rjust(s, x, y, col)  -- text that ends at x
+  print(s, x - #s * 6, y, col)
+end
+local function center(s, y, col, scale)
+  scale = scale or 1
+  print(s, 128 - #s * 3 * scale, y, col, scale)
+end
+
+-- ---- the voyage -------------------------------------------------
+local ISLES = {"PORT BISCUIT", "GULLWASH COVE", "BARNACLE BAY",
+  "ISLE OF SOCKS", "RUMBOTTOM", "FOGSWORTH", "KRAKEN'S KITCHEN",
+  "SKULL ROCK"}
+local LAST_ISLE = #ISLES
+local DEALS = 6
+
+-- The captains, each with a rule of their own. "needs" keeps a
+-- captain away until the rule would matter.
+local CAPTAINS = {
+  {id = "blindfold", name = "CAPTAIN BLINDFOLD",
+    short = "YOUR FIRST CARD IS FACE DOWN",
+    text = {"Your first card is dealt face", "down. Good luck with that."}},
+  {id = "kraken", name = "THE KRAKEN",
+    short = "ONE CARD IS IN A TENTACLE",
+    text = {"A tentacle grabs a card in", "every deal. You can't hold it."}},
+  {id = "halfpenny", name = "ADMIRAL HALFPENNY",
+    short = "PAIRS PAY NOTHING",
+    text = {"Pairs and two pair pay", "nothing at this table."}},
+  {id = "ghost", name = "THE GHOST CAPTAIN",
+    short = "NO KINGS, QUEENS OR JACKS",
+    text = {"The kings, queens and jacks", "are ghosts. They aren't here."}},
+  {id = "stud", name = "CAPTAIN STUD",
+    short = "NO DRAWS, TWICE THE DEALS",
+    text = {"No drawing. You keep what you", "get, but you get twice the deals."}},
+  {id = "taxman", name = "THE TAXMAN",
+    short = "LOSING HANDS ARE TAXED",
+    text = {"Every hand that loses costs", "you a tenth of the toll."}},
+  {id = "mynah", name = "MIMI THE MYNAH",
+    short = "REPEATS PAY NOTHING",
+    text = {"Mimi hates repeats. A hand you", "already made here pays nothing."}},
+  {id = "grabby", name = "CAPTAIN GRABBY",
+    short = "HOLD TWO CARDS AT MOST",
+    text = {"You may only hold two", "cards at a time."}},
+  {id = "mutiny", name = "MUTINEER MAGS", needs = "nest",
+    short = "ONE SHINY IS ON STRIKE",
+    text = {"Mags talked one of your shinies", "into a strike. It does nothing."}},
+  {id = "pinch", name = "PURSER PINCH", needs = "coins",
+    short = "COINS ARE HALVED",
+    text = {"The purser halves your coins", "on every hand, rounded up."}},
+  {id = "witch", name = "THE SEA WITCH", needs = "wild",
+    short = "NOTHING IS WILD",
+    text = {"Nothing is wild here. Not", "even a parrot."}},
+}
+local BONEBEAK = {id = "bonebeak", name = "DREAD CAPTAIN BONEBEAK"}
+M.CAPTAINS = CAPTAINS
+
+local run          -- the voyage in progress
+local best = {stage = 0, hand = 0}
+local SAVE = "POKER.SAV"
+
+local function stage_no(isle, stage) return (isle - 1) * 2 + stage end
+local function isle_name(i)
+  return ISLES[i] or ("UNCHARTED " .. i)
+end
+
+-- Tolls grow by about half again each island, and a captain asks
+-- half as much again as the tavern. Round numbers look better.
+local function nice(t)
+  if t < 20 then return math.floor(t + 0.5) end
+  local step = t < 100 and 5 or t < 1000 and 10 or t < 10000 and 50
+    or t < 100000 and 500 or 5000
+  local n = math.floor(t / step + 0.5) * step
+  return math.min(n, 900000000)
+end
+local function toll_for(isle, stage)
+  local t = 5 * 1.6 ^ (isle - 1)
+  if stage == 2 then t = t * 1.5 end
+  return nice(t)
+end
+M.toll_for = toll_for
+
+local function relevant(c)
+  if c.needs == "nest" then return #run.nest > 0 end
+  if c.needs == "coins" then return run.coin_items end
+  if c.needs == "wild" then return run.wild end
+  return true
+end
+
+local function pick_captain(avoid)
+  local pool = {}
+  for i, c in ipairs(CAPTAINS) do
+    if not run.met[c.id] and relevant(c) and not avoid[c.id] then
+      pool[#pool + 1] = i
+    end
+  end
+  if #pool == 0 then
+    for i, c in ipairs(CAPTAINS) do
+      if relevant(c) and not avoid[c.id] then pool[#pool + 1] = i end
+    end
+  end
+  return CAPTAINS[pool[rnd(#pool)]]
+end
+
+local function new_run()
+  run = {
+    isle = 1, stage = 1,
+    deck = new_deck(),
+    nest = {}, nest_max = 5,
+    crackers = 0,
+    paybonus = {},
+    met = {},
+    hands = 0, best_hand = 0, best_name = 0,
+    wild = false, coin_items = false,
+  }
+  for h = 1, NHANDS do run.paybonus[h] = 0 end
+end
+M.new_run = new_run
+M.get_run = function() return run end
+
+-- ---- a port -----------------------------------------------------
+local p           -- the port being played (run.port)
+local hand, held, face, hidden = {}, {}, {}, {}
+local grabbed = 0 -- the card in the kraken's tentacle
+local deck = {}
+local phase = "deal"
+local cursor, timer = 1, 0
 local result, win = 0, 0
+local pay_now, coins_now = 0, 0
 local flash = 0
+local message, message_col = nil, WHITE
+local shown_loot = 0
 
-local function pays(h) return BASE_PAY[h] end
+local function say(s, col)
+  message, message_col = s, col or WHITE
+  mark("msg")
+end
+
+local function start_port()
+  local isle, stage = run.isle, run.stage
+  p = {toll = toll_for(isle, stage), deals = DEALS, used = 0,
+    loot = 0, made = {}, streak = 0, last = 0, twist = {}}
+  if stage == 2 then
+    if isle % LAST_ISLE == 0 then
+      local a = pick_captain({})
+      local avoid = {[a.id] = true}
+      if a.id == "stud" then avoid.kraken, avoid.grabby = true, true end
+      if a.id == "kraken" or a.id == "grabby" then avoid.stud = true end
+      local b = pick_captain(avoid)
+      p.captain = BONEBEAK
+      p.twists = {a, b}
+      p.toll = nice(p.toll * 1.25)
+    else
+      p.captain = pick_captain({})
+      p.twists = {p.captain}
+    end
+    for _, c in ipairs(p.twists) do
+      p.twist[c.id] = true
+      run.met[c.id] = true
+    end
+  end
+  if p.twist.stud then p.deals = p.deals * 2 end
+  run.port = p
+  shown_loot = 0
+  go("port")
+end
+
+-- The rules for this hand.
+local function set_rules()
+  rules.wild2, rules.wild8, rules.oneeyed = false, false, false
+  rules.wrap, rules.minpair = false, 11
+  rules.nowild = p.twist.witch or false
+end
+
+-- What a line of the paytable pays here.
+local function pay_line(h)
+  if p and p.twist.halfpenny and (h == PAIR or h == TWO) then return 0 end
+  return BASE_PAY[h] + run.paybonus[h]
+end
+
+local function port_deck()
+  local d = {}
+  for _, c in ipairs(run.deck) do
+    local r = c >> 2
+    if not (p.twist.ghost and r >= 11 and r <= 13) then d[#d + 1] = c end
+  end
+  shuffle(d)
+  return d
+end
 
 local function deal()
-  if credits < bet then credits = 100 end
-  credits = credits - bet
-  deck = new_deck()
-  shuffle(deck)
+  set_rules()
+  deck = port_deck()
+  p.used = p.used + 1
   for i = 1, 5 do
     hand[i] = table.remove(deck)
-    held[i] = false
-    face[i] = false
+    held[i], face[i], hidden[i] = false, false, false
     mark("card" .. i)
   end
-  mark("held")
-  mark("status")
+  if p.twist.blindfold then hidden[1] = true end
+  grabbed = p.twist.kraken and rnd(5) or 0
   result, win = 0, 0
-  mark("result")
+  message = nil
+  mark("held"); mark("status"); mark("msg"); mark("hint")
+  for h = 1, NHANDS do mark("pay" .. h) end
   phase, timer = "deal", 0
 end
 
@@ -550,19 +761,47 @@ local function draw_cards()
       face[i] = false
       mark("card" .. i)
     end
+    if hidden[i] then hidden[i] = false; mark("card" .. i) end
   end
+  grabbed = 0
+  mark("hint")
   phase, timer = "draw", 0
 end
 
+-- Work out what the hand pays.
+local function score(h)
+  local pay = h > 0 and pay_line(h) or 0
+  local why
+  if h > 0 and p.twist.mynah and p.made[h] then
+    pay, why = 0, "MIMI HAS HEARD THAT ONE"
+  elseif h > 0 and pay == 0 then
+    why = "THE ADMIRAL PAYS NOTHING FOR PAIRS"
+  end
+  local coins = 1
+  if p.twist.pinch then coins = (coins + 1) // 2 end
+  local total = pay * coins
+  return pay, coins, total, why
+end
+M.score = score
+
 local function finish()
   result = evaluate(hand)
-  win = result > 0 and pays(result) * bet or 0
-  credits = credits + win
-  win_sound(result)
-  mark("result")
-  mark("status")
+  local why
+  pay_now, coins_now, win, why = score(result)
+  if result > 0 then p.made[result] = true end
+  if win > 0 then
+    p.streak = p.streak + 1
+  else
+    p.streak = 0
+  end
+  p.last = result
+  run.hands = run.hands + 1
+  if win > run.best_hand then run.best_hand, run.best_name = win, result end
+  win_sound(win > 0 and result or 0)
+  if why then say(why, LIGHT_RED) end
   for h = 1, NHANDS do mark("pay" .. h) end
-  mark("hint")
+  mark("msg"); mark("hint")
+  flash = 0
   phase = "result"
 end
 
@@ -571,70 +810,164 @@ local function reveal()
   timer = timer + 1
   if timer % 4 ~= 0 then return end
   for i = 1, 5 do
-    if not face[i] then
+    if not face[i] and not hidden[i] then
       face[i] = true
       mark("card" .. i)
       sfx("card")
       return
     end
   end
-  if phase == "deal" then
+  if phase == "deal" and not p.twist.stud then
     phase = "hold"
     mark("hint")
   else
+    for i = 1, 5 do
+      if hidden[i] then hidden[i] = false; face[i] = true; mark("card" .. i) end
+    end
     finish()
   end
 end
 
+local function held_count()
+  local n = 0
+  for i = 1, 5 do if held[i] then n = n + 1 end end
+  return n
+end
+
 local function toggle(i)
+  if i == grabbed then
+    sfx("buzz")
+    say("THE KRAKEN WON'T LET GO OF THAT ONE", MAGENTA)
+    return
+  end
+  if not held[i] and p.twist.grabby and held_count() >= 2 then
+    sfx("buzz")
+    say("CAPTAIN GRABBY SAYS TWO CARDS ONLY", LIGHT_RED)
+    return
+  end
   held[i] = not held[i]
   sfx(held[i] and "hold" or "unhold")
   mark("held")
 end
 
+local port_won, port_lost
+
+local function collect()
+  local tax = 0
+  if win == 0 and p.twist.taxman then
+    tax = math.max(1, p.toll // 10)
+    say("THE TAXMAN TAKES " .. tax, LIGHT_RED)
+  end
+  p.loot = math.min(999999999, math.max(0, p.loot + win - tax))
+  phase, timer = "count", 0
+  mark("hint")
+end
+
+local function after_count()
+  if p.loot >= p.toll then port_won()
+  elseif p.used >= p.deals then port_lost()
+  else deal() end
+end
+
 local function update_table()
   if phase == "deal" or phase == "draw" then
     reveal()
-    return
-  end
-  if phase == "hold" then
+  elseif phase == "hold" then
     if P.left then cursor = (cursor + 3) % 5 + 1; sfx("move") end
     if P.right then cursor = cursor % 5 + 1; sfx("move") end
     if P.fire then toggle(cursor) end
     local k = tonumber(P.key or "")
     if k and k >= 1 and k <= 5 then cursor = k; toggle(k) end
     if P.fire2 or P.key == "0" or P.key == "#" then draw_cards() end
+  elseif phase == "result" then
+    flash = (flash + 1) % 40
+    if result > 0 and (flash == 0 or flash == 20) then
+      mark("pay" .. result)
+    end
+    if P.fire2 or P.fire or P.key == "0" or P.key == "#" then
+      collect()
+    end
+  elseif phase == "count" then
+    -- the loot counts up (or down) like a machine paying out
+    local d = p.loot - shown_loot
+    if d ~= 0 then
+      local step = math.max(1, math.abs(d) // 8)
+      shown_loot = shown_loot + (d > 0 and step or -step)
+      if tick % 2 == 0 then note(3, d > 0 and 96 or 60, 6, 1) end
+      mark("status")
+    else
+      timer = timer + 1
+      if timer > 10 then after_count() end
+    end
+  end
+end
+
+-- ---- the end of a port ------------------------------------------
+local function save_best()
+  local s = stage_no(run.isle, run.stage)
+  local changed = false
+  if s > best.stage then best.stage = s; changed = true end
+  if run.best_hand > best.hand then best.hand = run.best_hand; changed = true end
+  if changed then
+    pcall(file.save, SAVE, "return {stage = " .. best.stage
+      .. ", hand = " .. best.hand .. "}")
+  end
+end
+
+port_won = function()
+  for i = 1, 4 do sprite(i) end
+  sprite(8)
+  go("won")
+  tune(1, {67, 72, 76, 79, 76, 79, 84}, 6, 12)
+  tune(2, {48, 55, 60, 64, 60, 64, 67}, 6, 8)
+end
+
+port_lost = function()
+  for i = 1, 4 do sprite(i) end
+  sprite(8)
+  save_best()
+  menu_note("Pieces of Eight: island " .. run.isle)
+  go("over")
+  tune(1, {67, 66, 65, 64, 63, 62, 61, 60, 0, 48}, 8, 11)
+  at(80, 4, 2, 12, 40)
+end
+
+local function next_port()
+  if run.stage == 1 then
+    run.stage = 2
+  else
+    run.isle, run.stage = run.isle + 1, 1
+  end
+  if run.isle > LAST_ISLE and not run.endless then
+    save_best()
+    menu_note("Pieces of Eight: the ship is won!")
+    go("victory")
+    tune(1, {72, 72, 76, 79, 0, 76, 79, 84, 0, 84, 88, 91, 96}, 6, 13)
+    tune(2, {48, 0, 55, 0, 60, 0, 55, 0, 60, 0, 64, 67, 72}, 6, 9)
     return
   end
-  -- ready or result
-  if P.up and bet < 5 then bet = bet + 1; sfx("move"); mark("status") end
-  if P.down and bet > 1 then bet = bet - 1; sfx("move"); mark("status") end
-  if P.fire2 or P.fire or P.key == "0" or P.key == "#" then deal() end
+  save_best()
+  start_port()
 end
 
--- ---- drawing the machine -----------------------------------------
-local function rjust(s, x, y, col)  -- text that ends at x
-  print(s, x - #s * 6, y, col)
-end
-
+-- ---- drawing the table -------------------------------------------
 local function card_shape(x, y, col)
   rectfill(x + 1, y, CW - 2, CH, col)
   rectfill(x, y + 1, CW, CH - 2, col)
 end
 
-local function draw_card(i)
-  local x, y = CX[i], CY
-  if not face[i] then
-    card_shape(x, y, DARK_RED)
-    blit(BACK_PIC, x + 4, y + 8, false, false, LIGHT_RED)
-    return
-  end
-  local c = hand[i]
+local function draw_back(x, y)
+  card_shape(x, y, DARK_RED)
+  blit(BACK_PIC, x + 4, y + 8, false, false, LIGHT_RED)
+end
+
+local function draw_face(x, y, c)
   card_shape(x, y, WHITE)
   local r, s = c >> 2, c & 3
   if r == 16 then
-    print("W", x + 4, y + 4, GREEN, 2)
-    blit(PARROT_PIC, x + 12, y + 30, false, false, GREEN)
+    local ink = rules.nowild and GRAY or GREEN
+    print("W", x + 4, y + 4, ink, 2)
+    blit(PARROT_PIC, x + 12, y + 30, false, false, ink)
     return
   end
   local ink = (s == 1 or s == 2) and RED or BLACK
@@ -644,21 +977,52 @@ local function draw_card(i)
   blit(BIG_SUIT[s], x + 12, y + 32, false, false, ink)
 end
 
+local function draw_card(i)
+  if face[i] then draw_face(CX[i], CY, hand[i])
+  else draw_back(CX[i], CY) end
+end
+
 local function draw_pay(h)
   local col, row = (h - 1) // 6, (h - 1) % 6
   local x, y = 8 + col * 104, 17 + row * 8
-  local hi = phase == "result" and result == h and flash < 20
+  local hi = phase == "result" and result == h and win > 0 and flash < 20
   rectfill(x - 2, y - 1, 100, 8, hi and YELLOW or BG)
-  local ink = hi and DARK_BLUE or YELLOW
-  if h == FIVE or h == WROYAL then ink = hi and DARK_BLUE or GRAY end
-  print(SHORT_NAME[h], x, y, ink)
-  rjust(tostring(pays(h) * bet), x + 96, y, hi and DARK_BLUE or WHITE)
+  local ink = YELLOW
+  local wild_line = h == FIVE or h == WROYAL
+  if wild_line and not run.wild then ink = GRAY end
+  if p.twist.mynah and p.made[h] then ink = GRAY end
+  local name = SHORT_NAME[h]
+  if h == PAIR then
+    name = rules.minpair <= 2 and "ANY PAIR"
+      or rules.minpair < 11 and (RANKS[rules.minpair] .. "S OR BETTER")
+      or "JACKS+"
+  end
+  print(name, x, y, hi and DARK_BLUE or ink)
+  rjust(tostring(pay_line(h)), x + 96, y, hi and DARK_BLUE or WHITE)
 end
+
+-- big numbers in a few letters: 12345, 123K, 12M
+local function fmt(n)
+  if n < 100000 then return tostring(n) end
+  if n < 10000000 then return (n // 1000) .. "K" end
+  return (n // 1000000) .. "M"
+end
+M.fmt = fmt
 
 local function draw_status()
   rectfill(0, 0, 256, 16, BLACK)
-  print("CREDITS " .. credits, 8, 4, WHITE)
-  rjust("BET " .. bet, 248, 4, YELLOW)
+  local left
+  if p.captain then left = run.isle .. " " .. p.captain.name
+  else left = run.isle .. " " .. isle_name(run.isle) end
+  print(left, 8, 0, p.captain and LIGHT_RED or WHITE)
+  rjust("CRACKERS " .. run.crackers, 248, 0, DARK_YELLOW)
+  print("LOOT " .. fmt(shown_loot), 8, 8, YELLOW)
+  -- the bar: how much of the toll is paid
+  local w = math.min(64, math.floor(shown_loot / math.max(1, p.toll) * 64))
+  rectfill(72, 9, 64, 5, DARK_GREEN)
+  if w > 0 then rectfill(72, 9, w, 5, LIGHT_GREEN) end
+  print("TOLL " .. fmt(p.toll), 140, 8, WHITE)
+  rjust("DEALS " .. (p.deals - p.used), 248, 8, CYAN)
 end
 
 local function draw_held()
@@ -671,27 +1035,30 @@ local function draw_held()
   end
 end
 
-local function center(s, y, col, scale)
-  scale = scale or 1
-  print(s, 128 - #s * 3 * scale, y, col, scale)
-end
-
-local function draw_result()
+local function draw_msg()
   rectfill(0, 136, 256, 24, BG)
-  if phase ~= "result" then return end
-  if result > 0 then
-    center(HAND_NAME[result], 138, YELLOW, 2)
-    center("WIN " .. win, 154, WHITE)
-  else
-    center("NO WIN", 142, GRAY, 2)
+  if phase == "result" or phase == "count" then
+    if result > 0 then
+      center(HAND_NAME[result], 137, win > 0 and YELLOW or GRAY, 2)
+      local s = pay_now .. " PAYS x " .. coins_now
+        .. (coins_now == 1 and " COIN = " or " COINS = ") .. win
+      center(s, 153, WHITE)
+      if message then center(message, 153, message_col) end
+      return
+    end
+    center("NO WIN", 137, GRAY, 2)
   end
+  if message then center(message, 153, message_col) end
 end
 
 local function draw_hint()
   rectfill(0, 160, 256, 8, BG)
-  local s
+  local s = ""
   if phase == "hold" then s = "FIRE HOLDS   FIRE 2 DRAWS"
-  else s = "FIRE DEALS   STICK UP AND DOWN BETS" end
+  elseif phase == "result" then s = "FIRE 2 TAKES IT"
+  elseif phase == "deal" and p.used == 1 and p.captain then
+    s = p.twists[1].short
+  end
   center(s, 160, CYAN)
 end
 
@@ -700,69 +1067,223 @@ local function draw_table(all)
     cls(BG)
     for i = 1, 5 do mark("card" .. i) end
     for h = 1, NHANDS do mark("pay" .. h) end
-    mark("status"); mark("held"); mark("result"); mark("hint")
+    mark("status"); mark("held"); mark("msg"); mark("hint")
   end
-  if dirty.status then dirty.status = nil; draw_status() end
+  if take("status") then draw_status() end
   for h = 1, NHANDS do
-    local k = "pay" .. h
-    if dirty[k] then dirty[k] = nil; draw_pay(h) end
+    if take("pay" .. h) then draw_pay(h) end
   end
   for i = 1, 5 do
-    local k = "card" .. i
-    if dirty[k] then dirty[k] = nil; draw_card(i) end
+    if take("card" .. i) then draw_card(i) end
   end
-  if dirty.held then dirty.held = nil; draw_held() end
-  if dirty.result then dirty.result = nil; draw_result() end
-  if dirty.hint then dirty.hint = nil; draw_hint() end
+  if take("held") then draw_held() end
+  if take("msg") then draw_msg() end
+  if take("hint") then draw_hint() end
+end
+
+-- ---- the other screens --------------------------------------------
+local function blink_line(s, y, col)
+  rectfill(0, y, 256, 8, BG)
+  if (scene_t // 30) % 2 == 0 then center(s, y, col or WHITE) end
+end
+
+local function draw_port(all)
+  if all then
+    cls(BG)
+    center("ISLAND " .. run.isle .. (run.isle <= LAST_ISLE
+      and (" OF " .. LAST_ISLE) or ""), 12, GRAY)
+    center(isle_name(run.isle), 24, YELLOW, 2)
+    if p.captain == BONEBEAK then
+      center("DREAD CAPTAIN", 52, LIGHT_RED, 2)
+      center("BONEBEAK", 68, LIGHT_RED, 2)
+      center("TWO RULES AT ONCE.", 90, WHITE)
+      center(p.twists[1].short, 102, WHITE)
+      center(p.twists[2].short, 114, WHITE)
+    elseif p.captain then
+      center(p.captain.name, 56, LIGHT_RED, 2)
+      center(p.captain.text[1], 84, WHITE)
+      center(p.captain.text[2], 96, WHITE)
+    else
+      center("THE TAVERN", 56, WHITE, 2)
+      center("A quiet night. Nothing odd here.", 84, GRAY)
+    end
+    center("TOLL " .. p.toll, 132, YELLOW, 2)
+    center("IN " .. p.deals .. " DEALS", 150, WHITE)
+  end
+  if scene_t % 30 == 0 then blink_line("PRESS FIRE", 176) end
+end
+
+local function draw_won(all)
+  if all then
+    cls(BG)
+    center("TOLL PAID!", 40, YELLOW, 2)
+    center("LOOT " .. p.loot .. " OF " .. p.toll, 70, WHITE)
+    center((p.deals - p.used) .. " DEALS TO SPARE", 84, GRAY)
+  end
+  if scene_t % 30 == 0 then blink_line("PRESS FIRE TO SAIL ON", 176) end
+end
+
+local function draw_over(all)
+  if all then
+    cls(BG)
+    center("YOU WALKED", 24, LIGHT_RED, 2)
+    center("THE PLANK", 42, LIGHT_RED, 2)
+    local where = p.captain and p.captain.name or "THE TAVERN"
+    center("ISLAND " .. run.isle .. ", " .. where, 70, WHITE)
+    center("LOOT " .. p.loot .. " OF " .. p.toll, 82, WHITE)
+    if run.best_hand > 0 then
+      center("BIGGEST HAND " .. run.best_hand .. ", "
+        .. HAND_NAME[run.best_name], 100, GRAY)
+    end
+    -- the sea
+    rectfill(0, 160, 256, 32, DARK_BLUE)
+    for x = 0, 248, 16 do
+      rectfill(x, 160, 8, 2, CYAN)
+    end
+  end
+  if scene_t % 30 == 0 then blink_line("PRESS FIRE", 140) end
+end
+
+local function draw_victory(all)
+  if all then
+    cls(BG)
+    center("THE SHIP", 40, YELLOW, 2)
+    center("IS YOURS!", 58, YELLOW, 2)
+    center("Polly paid every toll from here", 90, WHITE)
+    center("to Skull Rock. Pieces of eight!", 102, WHITE)
+    if run.best_hand > 0 then
+      center("BIGGEST HAND " .. run.best_hand, 124, GRAY)
+    end
+    center("FIRE SAILS ON   FIRE 2 RETIRES", 176, CYAN)
+  end
+end
+
+local function draw_title(all)
+  if all then
+    cls(BG)
+    center("PIECES", 30, YELLOW, 3)
+    center("OF EIGHT", 58, YELLOW, 3)
+    center("VIDEO POKER WITH A PARROT", 92, WHITE)
+    if best.stage > 0 then
+      local isle = (best.stage + 1) // 2
+      local s = "BEST VOYAGE: ISLAND " .. isle
+        .. (best.stage % 2 == 0 and " CAPTAIN" or "")
+      center(s, 150, GRAY)
+    end
+  end
+  if scene_t % 30 == 0 then blink_line("PRESS FIRE", 124) end
 end
 
 -- ---- sprites ----------------------------------------------------
 local curx = CX[1]
-local function update_sprites()
-  -- the cursor glides to its card
-  local want = CX[cursor]
-  curx = curx + (want - curx) // 2
-  if math.abs(want - curx) < 2 then curx = want end
-  if phase == "hold" then
-    local y = CY
-    sprite(1, curx - 4, y - 4, SH_TL, YELLOW)
-    sprite(2, curx + CW + 4 - 16, y - 4, SH_TR, YELLOW)
-    sprite(3, curx - 4, y + CH + 4 - 16, SH_BL, YELLOW)
-    sprite(4, curx + CW + 4 - 16, y + CH + 4 - 16, SH_BR, YELLOW)
-  else
-    for n = 1, 4 do sprite(n) end
-  end
-  -- Polly bobs on her perch
+local polly_y = 0
+local function polly(x, y, happy)
   local bob = (tick // 20) % 2
-  local flap = phase == "result" and result > 0 and (tick // 6) % 2 == 0
-  local open = phase == "result" and result > 0 and (tick // 12) % 2 == 0
-  local px, py = 214, 18 + bob
-  sprite(5, px, py, open and SH_POLLY_Y2 or SH_POLLY_Y, YELLOW)
-  sprite(6, px, py, SH_POLLY_R, RED)
-  sprite(7, px, py, flap and SH_POLLY_G2 or SH_POLLY_G, LIGHT_GREEN)
+  local flap = happy and (tick // 6) % 2 == 0
+  local open = happy and (tick // 12) % 2 == 0
+  sprite(5, x, y + bob, open and SH_POLLY_Y2 or SH_POLLY_Y, YELLOW)
+  sprite(6, x, y + bob, SH_POLLY_R, RED)
+  sprite(7, x, y + bob, flap and SH_POLLY_G2 or SH_POLLY_G, LIGHT_GREEN)
 end
+
+local function update_sprites()
+  if scene == "table" then
+    local want = CX[cursor]
+    curx = curx + (want - curx) // 2
+    if math.abs(want - curx) < 2 then curx = want end
+    if phase == "hold" then
+      local y = CY
+      sprite(1, curx - 4, y - 4, SH_TL, YELLOW)
+      sprite(2, curx + CW + 4 - 16, y - 4, SH_TR, YELLOW)
+      sprite(3, curx - 4, y + CH + 4 - 16, SH_BL, YELLOW)
+      sprite(4, curx + CW + 4 - 16, y + CH + 4 - 16, SH_BR, YELLOW)
+    else
+      for n = 1, 4 do sprite(n) end
+    end
+    if grabbed > 0 then
+      local wave = (tick // 10) % 2
+      sprite(8, CX[grabbed] + 4 + wave, CY + 24, SH_TENTACLE, MAGENTA)
+    else
+      sprite(8)
+    end
+    polly(214, 18, phase == "result" and win > 0)
+  elseif scene == "over" then
+    -- Polly falls into the sea
+    polly_y = math.min(150, 20 + scene_t * scene_t // 40)
+    polly(112, polly_y, false)
+  elseif scene == "title" then
+    polly(112, 104 - 2, true)
+  else
+    polly(214, 100, scene == "won" or scene == "victory")
+  end
+end
+
+-- ---- the scenes ----------------------------------------------------
+local function fire() return P.fire or P.fire2 or P.key == "0" or P.key == "#" end
+
+local function update_scene()
+  if scene == "title" then
+    if fire() then new_run(); start_port() end
+  elseif scene == "port" then
+    if fire() and scene_t > 10 then
+      go("table")
+      cursor = 1
+      deal()
+    end
+  elseif scene == "table" then
+    update_table()
+  elseif scene == "won" then
+    if fire() and scene_t > 20 then next_port() end
+  elseif scene == "over" then
+    if fire() and scene_t > 60 then go("title") end
+  elseif scene == "victory" then
+    if scene_t > 30 then
+      if P.fire then run.endless = true; next_port()
+      elseif P.fire2 then go("title") end
+    end
+  end
+end
+
+-- what the test script looks at
+local view = {}
+M.peek = function()
+  view.scene, view.phase, view.hand, view.held = scene, phase, hand, held
+  view.port, view.run, view.cursor, view.t = p, run, cursor, scene_t
+  view.grabbed, view.hidden, view.result, view.win = grabbed, hidden, result, win
+  return view
+end
+
+local DRAW = {title = draw_title, port = draw_port, table = draw_table,
+  won = draw_won, over = draw_over, victory = draw_victory}
 
 -- ---- the script's functions ---------------------------------------
 function init()
   srand(math.random(1, 0x7FFFFFF))
   make_shapes()
+  local ok, s = pcall(file.load, SAVE)
+  if ok and s then
+    local f = load(s, "save", "t", {})
+    local ok2, t = pcall(f or error)
+    if ok2 and type(t) == "table" then
+      best.stage = math.tointeger(t.stage) or 0
+      best.hand = math.tointeger(t.hand) or 0
+    end
+  end
 end
 
 function update()
   tick = tick + 1
+  scene_t = scene_t + 1
   play_queue()
-  read_input()
-  if phase == "result" then
-    flash = (flash + 1) % 40
-    if flash == 0 or flash == 20 then mark("pay" .. result) end
-  end
-  update_table()
+  input()
+  update_scene()
   update_sprites()
 end
 
 function draw(cleared)
-  draw_table(cleared or shown_scene ~= scene)
+  local all = cleared or shown_scene ~= scene
   shown_scene = scene
+  DRAW[scene](all)
 end
 
 return M
