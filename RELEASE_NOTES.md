@@ -1,6 +1,7 @@
-Changes since 0.1.6:
+Changes since 0.1.9:
 
-- Fixes the stray lines and screen glitches on consoles without the Super Game Module.
-- More USB pads work: Xbox 360, Xbox One and Series pads, and the Logitech F310 in either mode. Pads that showed up but never sent their buttons work now too. The Xbox pad support is ported from OGX-Mini (MIT).
+- `cls()` and filled boxes are about 8 times quicker, so a script that redraws the whole screen each frame has more time for its game.
+- `lines()` draws a whole shape from a list of points in one call, and can turn and size it.
+- `volume()` turns a sound up or down while it plays, so it can fade out.
 
-Source: https://github.com/plasticbugs/parrot-plugin-lua/tree/v0.1.8
+Source: https://github.com/plasticbugs/parrot-plugin-lua/tree/v0.1.10
