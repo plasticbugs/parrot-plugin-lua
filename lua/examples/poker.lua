@@ -1,14 +1,24 @@
 -- poker.lua: Pieces of Eight, video poker
 -- with a parrot.
 --
--- Stage 2: a voyage of eight islands.
--- Each port asks a toll, paid with the
--- loot from a few deals. Captains bend
--- the rules.
+-- A voyage of eight islands with two
+-- ports each. A port asks a toll, paid
+-- with the loot from a few deals of
+-- video poker. The second port on each
+-- island has a captain with an odd rule.
+-- Between ports, the bumboat sells
+-- shinies for Polly's nest, and they
+-- bend the rules too. Losing a port ends
+-- the voyage.
 --
 -- The stick picks a card, fire holds it
--- and the other fire button deals and
--- draws. Keys 1 to 5 hold cards too.
+-- and fire 2 draws. Keys 1 to 5 hold
+-- cards too. A USB pad or keyboard works
+-- as well.
+--
+-- The best voyage is kept in POKER.SAV
+-- and the voyage in progress in
+-- POKERRUN.SAV, next to the script.
 
 local M = {}  -- the game's parts, for the test script
 
@@ -654,10 +664,10 @@ end
 local SHINIES = {
   {id = "tooth", name = "GOLD TOOTH", r = 1, cost = 4, col = YELLOW,
     icon = "tooth", text = {"+1 coin on every hand.",
-      "Polly bit it to check it was real."},
+      "Polly bit it. It's real."},
     coins = function() return 1 end},
   {id = "chalk", name = "CHALK NUB", r = 1, cost = 3, col = WHITE,
-    icon = "chalk", text = {"The lowest pair line pays 1 more.",
+    icon = "chalk", text = {"The pair line pays 1 more.",
       "Somebody fixed the chalkboard."},
     line = line_add(PAIR, 1)},
   {id = "hooks", name = "TWIN HOOKS", r = 1, cost = 4, col = GRAY,
@@ -692,8 +702,8 @@ local SHINIES = {
       "two cards and win. One is spare."},
     coins = function(c) return c.held == 2 and 2 or 0 end},
   {id = "keg", name = "POWDER KEG", r = 2, cost = 5, col = LIGHT_RED,
-    icon = "keg", text = {"+4 coins when you throw all five",
-      "cards away and still win. Kaboom."},
+    icon = "keg", text = {"+4 coins when you draw five new",
+      "cards and still win. Kaboom."},
     coins = function(c) return c.drew5 and 4 or 0 end},
   {id = "shanty", name = "SEA SHANTY", r = 2, cost = 6, col = WHITE,
     icon = "shanty", text = {"+1 coin for each win in a row",
@@ -721,7 +731,7 @@ local SHINIES = {
       "in a winning hand."},
     coins = function(c) return c.black end},
   {id = "barnacle", name = "BARNACLE", r = 3, cost = 7, col = GRAY,
-    icon = "barnacle", text = {"+1 coin for every flush or better",
+    icon = "barnacle", text = {"+1 coin for each flush or better",
       "you make while you have it.", "It never lets go."},
     coins = function(c, e) return e.n end,
     after = function(c, e)
@@ -753,13 +763,13 @@ local SHINIES = {
       "corner, like Q K A 2 3."}},
   {id = "eight", name = "PIECE OF EIGHT", r = 3, cost = 8, col = YELLOW,
     icon = "eight", text = {"All 8s are wild.",
-      "Pieces of eight! Pieces of eight!"}},
+      "Squawk! Pieces of eight!"}},
   {id = "deuce", name = "DEUCE FEATHER", r = 3, cost = 8, col = MAGENTA,
     icon = "deuce", text = {"All 2s are wild.",
       "Nobody knows why it works."}},
   {id = "jacks", name = "ONE EYED JACKS", r = 2, cost = 6, col = RED,
     icon = "jack", text = {"The jacks of spades and hearts",
-      "are wild. They only have one eye."}},
+      "are wild. They have one eye."}},
   {id = "spyglass", name = "SPYGLASS", r = 1, cost = 4,
     col = DARK_YELLOW, icon = "spyglass",
     text = {"Shows the next card in the",
@@ -774,13 +784,13 @@ local SHINIES = {
     icon = "pump", text = {"One more deal at every port."}},
   {id = "cat", name = "SHIP'S CAT", r = 3, cost = 6, col = DARK_YELLOW,
     icon = "cat", text = {"If you miss a toll, the cat",
-      "pays it. Then the cat wanders off.",
+      "pays it and wanders off.",
       "Cats are like that."}},
   {id = "tin", name = "CRACKER TIN", r = 1, cost = 4, col = DARK_RED,
     icon = "tin", text = {"+2 crackers after every port."}},
   {id = "clam", name = "SNAPPING CLAM", r = 1, cost = 3, col = LIGHT_RED,
-    icon = "clam", text = {"Sells for 2 more crackers after",
-      "every port. Sell it when it's fat."}},
+    icon = "clam", text = {"Sells for 2 more crackers",
+      "after every port. Let it fatten."}},
   {id = "coin", name = "LUCKY COIN", r = 2, cost = 5, col = YELLOW,
     icon = "coin", text = {"When you double up and win,",
       "you get three times, not two."}},
@@ -976,6 +986,72 @@ end
 M.new_run = new_run
 M.get_run = function() return run end
 
+-- ---- the voyage in progress, kept on the card ---------------------
+-- It's saved as Lua: a port, the table or the bumboat to come back
+-- to, the whole voyage, and the random numbers' seed. With the seed
+-- the next deal comes out the same, so quitting doesn't change the
+-- cards.
+local RUN_SAVE = "POKERRUN.SAV"
+local saved        -- a voyage found on the card, for the title screen
+
+local function ser(v, out)
+  local t = type(v)
+  if t == "table" then
+    out[#out + 1] = "{"
+    local n = #v
+    for i = 1, n do ser(v[i], out); out[#out + 1] = "," end
+    for k, x in pairs(v) do
+      if math.type(k) ~= "integer" or k < 1 or k > n then
+        out[#out + 1] = type(k) == "string" and k .. "=" or "[" .. k .. "]="
+        ser(x, out)
+        out[#out + 1] = ","
+      end
+    end
+    out[#out + 1] = "}"
+  elseif t == "string" then out[#out + 1] = string.format("%q", v)
+  elseif t == "number" or t == "boolean" then out[#out + 1] = tostring(v)
+  else out[#out + 1] = "nil" end
+end
+
+-- where: "port", "table" or "shop". Without it, the voyage is over.
+local function save_run(where)
+  local out = {"return "}
+  if where then
+    run.where = where
+    run.seed_hi, run.seed_lo = (seed >> 16) & 0xFFFF, seed & 0xFFFF
+    ser(run, out)
+  else
+    out[2] = "nil"
+  end
+  local text = table.concat(out)
+  M.save_size = math.max(M.save_size or 0, #text)
+  if #text < 6000 then pcall(file.save, RUN_SAVE, text, 6000) end
+end
+
+-- A saved voyage, if there's one that makes sense.
+local function load_run()
+  local ok, s = pcall(file.load, RUN_SAVE)
+  if not ok or type(s) ~= "string" or s == "" then return nil end
+  local f = load(s, "voyage", "t", {})
+  if not f then return nil end
+  local ok2, t = pcall(f)
+  if not ok2 or type(t) ~= "table" then return nil end
+  local good = math.type(t.isle) == "integer" and type(t.deck) == "table"
+    and #t.deck >= 20 and type(t.nest) == "table"
+    and type(t.paybonus) == "table" and #t.paybonus == NHANDS
+    and type(t.met) == "table" and math.type(t.crackers) == "integer"
+    and (t.where == "shop" and type(t.shop) == "table"
+      or (t.where == "port" or t.where == "table")
+        and type(t.port) == "table" and type(t.port.twist) == "table"
+        and type(t.port.made) == "table")
+  if not good then return nil end
+  for _, e in ipairs(t.nest) do
+    if type(e) ~= "table" or not SHINY[e.id] then return nil end
+  end
+  return t
+end
+M.load_run = load_run
+
 -- ---- a port -----------------------------------------------------
 local hand, held, face, hidden = {}, {}, {}, {}
 local grabbed = 0 -- the card in the kraken's tentacle
@@ -1066,6 +1142,9 @@ local function held_count()
 end
 
 local function draw_cards()
+  -- The hand counts from here: a voyage saved now comes back at the
+  -- next deal, so quitting can't undo a bad draw.
+  save_run("table")
   held_now = held_count()
   for i = 1, 5 do
     if not held[i] then
@@ -1217,7 +1296,7 @@ local function after_count()
   if p.loot >= p.toll then port_won()
   elseif p.used >= p.deals then port_lost()
   else
-    if M.saving then M.saving() end
+    save_run("table")
     deal()
   end
 end
@@ -1344,6 +1423,7 @@ local function save_best()
   end
 end
 
+
 local function hide_sprites()
   for i = 1, 4 do sprite(i) end
   sprite(8)
@@ -1353,6 +1433,7 @@ local make_shop
 
 port_won = function(by_cat)
   hide_sprites()
+  p.strike = nil
   -- the port pays in crackers
   for i = #earned, 1, -1 do earned[i] = nil end
   local function earn(what, n)
@@ -1389,7 +1470,8 @@ port_lost = function()
   end
   hide_sprites()
   save_best()
-  if M.saving then M.saving(true) end
+  save_run(nil)
+  saved = nil
   menu_note("Pieces of Eight: island " .. run.isle)
   go("over")
   tune(1, {67, 66, 65, 64, 63, 62, 61, 60, 0, 48}, 8, 11)
@@ -1404,7 +1486,8 @@ local function next_port()
   end
   if run.isle > LAST_ISLE and not run.endless then
     save_best()
-    if M.saving then M.saving(true) end
+    save_run(nil)
+    saved = nil
     menu_note("Pieces of Eight: the ship is won!")
     go("victory")
     tune(1, {72, 72, 76, 79, 0, 76, 79, 84, 0, 84, 88, 91, 96}, 6, 13)
@@ -1449,7 +1532,7 @@ start_port = function()
   if has("sail") then p.sails = 1 end
   p.wish = WISHES[rnd(#WISHES)]
   shown_loot = 0
-  if M.saving then M.saving() end
+  save_run("port")
   go("port")
 end
 
@@ -1526,7 +1609,7 @@ local function haggle_price() return 1 + run.shop.haggles end
 local function item_text(item)
   if item.kind == "g" and item.id == "chalk" then
     local name = HAND_NAME[item.line]:lower()
-    if item.line == PAIR then name = "the lowest pair line" end
+    if item.line == PAIR then name = "the pair line" end
     name = name:sub(1, 1):upper() .. name:sub(2)
     return {name .. " pays " .. CHALK_ADD[item.line] .. " more",
       "for the rest of the voyage."}
@@ -1601,6 +1684,7 @@ local function buy(k)
   end
   run.shop.items[k] = {kind = "x"}
   refresh_flags()
+  save_run("shop")
   sfx("buy")
   shop_say("SOLD! POLLY LOOKS PLEASED", LIGHT_GREEN)
   shop_mark_all()
@@ -1612,6 +1696,7 @@ local function sell(i)
   table.remove(run.nest, i)
   run.crackers = run.crackers + n
   refresh_flags()
+  save_run("shop")
   sfx("buy")
   shop_say("SOLD FOR " .. n .. " CRACKERS", LIGHT_GREEN)
   if shop_col > #run.nest then shop_col = math.max(1, #run.nest) end
@@ -1681,6 +1766,7 @@ local function update_shop()
         local h = run.shop.haggles + 1
         make_shop()
         run.shop.haggles = h
+        save_run("shop")
         sfx("haggle")
         shop_say("THE BOATMAN DIGS OUT SOME MORE", WHITE)
         shop_mark_all()
@@ -1738,7 +1824,7 @@ local function draw_pay(h)
   local ink = YELLOW
   if h == p.wish and not p.wish_done then ink = LIGHT_GREEN end
   local wild_line = h == FIVE or h == WROYAL
-  if wild_line and not run.wild then ink = GRAY end
+  if wild_line and (not run.wild or p.twist.witch) then ink = GRAY end
   if p.twist.mynah and p.made[h] then ink = GRAY end
   local name = SHORT_NAME[h]
   if h == PAIR then
@@ -1767,7 +1853,7 @@ local function draw_held()
   rectfill(0, 128, 256, 8, BG)
   if phase == "dbl" or phase == "dbl_show" then
     rectfill(CX[1] + 4, 128, 32, 8, LIGHT_RED)
-    print("MINE", CX[1] + 8, 128, BLACK)
+    print("HOUSE", CX[1] + 5, 128, BLACK)
     if phase == "dbl_show" then
       rectfill(CX[dbl.pick] + 4, 128, 32, 8, YELLOW)
       print("YOURS", CX[dbl.pick] + 5, 128, DARK_BLUE)
@@ -1802,8 +1888,9 @@ local function draw_msg()
     local s = SHINY[e.id]
     local name = s.name
     if look == p.strike then name = name .. " (ON STRIKE)" end
-    center(name, 137, s.col == GRAY and WHITE or s.col)
-    for i = 1, math.min(2, #s.text) do center(s.text[i], 137 + i * 8, WHITE) end
+    -- (lowercase hangs a row lower: the last line ends above the hint)
+    center(name, 136, s.col == GRAY and WHITE or s.col)
+    for i = 1, math.min(2, #s.text) do center(s.text[i], 136 + i * 8, WHITE) end
     return
   end
   if phase == "hold" and message then
@@ -1816,7 +1903,7 @@ local function draw_msg()
   end
   if phase == "dbl" then
     center("DOUBLE UP " .. fmt(win), 137, YELLOW, 2)
-    center("PICK A CARD HIGHER THAN MINE", 153, WHITE)
+    center("PICK A CARD HIGHER THAN THE HOUSE", 153, WHITE)
     return
   end
   if phase == "dbl_show" then
@@ -2009,9 +2096,11 @@ local function draw_desc()
       "for " .. haggle_price() .. (haggle_price() == 1 and " cracker." or " crackers.")}
   else
     name, col = "SET SAIL", WHITE
-    text = {"On to " .. (run.fresh and isle_name(1) or run.stage == 1
-      and "meet the captain of " .. isle_name(run.isle)
-      or isle_name(run.isle + 1)) .. "."}
+    if run.fresh or run.stage == 2 then
+      text = {"On to " .. isle_name(run.fresh and 1 or run.isle + 1) .. "."}
+    else
+      text = {"On to meet the captain", "of " .. isle_name(run.isle) .. "."}
+    end
   end
   if col == GRAY or col == DARK_BLUE then col = WHITE end
   center(name, 78, col, 2)
@@ -2105,20 +2194,113 @@ DRAW.victory = function(all)
   end
 end
 
+-- the title's menu
+local menu = {sel = 1}
+local function menu_items()
+  local t = {}
+  if saved then t[#t + 1] = "go on" end
+  t[#t + 1] = "new"
+  t[#t + 1] = "help"
+  return t
+end
+local MENU_TEXT = {new = "NEW VOYAGE", help = "HOW TO PLAY"}
+
+-- a little card for the title
+local function mini_card(x, y, c)
+  rectfill(x + 1, y, 22, 32, WHITE)
+  rectfill(x, y + 1, 24, 30, WHITE)
+  local r, su = c >> 2, c & 3
+  if r == 16 then
+    blit(PARROT_PIC, x + 4, y + 9, false, false, GREEN)
+    return
+  end
+  local ink = (su == 1 or su == 2) and RED or BLACK
+  print(RANKS[r], x + 3, y + 3, ink)
+  blit(BIG_SUIT[su], x + 4, y + 13, false, false, ink)
+end
+
 DRAW.title = function(all)
   if all then
     cls(BG)
-    center("PIECES", 30, YELLOW, 3)
-    center("OF EIGHT", 58, YELLOW, 3)
-    center("VIDEO POKER WITH A PARROT", 92, WHITE)
+    center("PIECES", 10, YELLOW, 3)
+    center("OF EIGHT", 36, YELLOW, 3)
+    center("VIDEO POKER WITH A PARROT", 66, WHITE)
+    for i = 0, 4 do
+      -- (on 8-pixel columns, so the ink never shares a byte with the sea)
+      mini_card(48 + i * 32, 80, i < 4 and card(8, i) or PARROT)
+    end
     if best.stage > 0 then
       local isle = (best.stage + 1) // 2
-      local s = "BEST VOYAGE: ISLAND " .. isle
-        .. (best.stage % 2 == 0 and " CAPTAIN" or "")
-      center(s, 150, GRAY)
+      center(best.stage > LAST_ISLE * 2 and "BEST VOYAGE WON THE SHIP"
+        or "BEST VOYAGE REACHED ISLAND " .. isle, 166, GRAY)
+      if best.hand > 0 then
+        center("BIGGEST HAND " .. fmt(best.hand), 176, GRAY)
+      end
+    end
+    mark("menu")
+  end
+  if take("menu") then
+    rectfill(0, 120, 256, 40, BG)
+    for i, item in ipairs(menu_items()) do
+      local text = MENU_TEXT[item]
+        or "CONTINUE ON ISLAND " .. saved.isle
+      local y = 118 + i * 11
+      if i == menu.sel then center("> " .. text .. " <", y, YELLOW)
+      else center(text, y, WHITE) end
     end
   end
-  if scene_t % 30 == 0 then blink_line("PRESS FIRE", 124) end
+end
+
+-- how to play, a page at a time
+local HELP = {
+  {"HOW TO PLAY",
+    "This is video poker. You get five",
+    "cards. Hold the ones you want and",
+    "draw new ones for the rest.",
+    "",
+    "A pair of jacks or better pays.",
+    "Better hands pay more. The table",
+    "at the top shows what each pays.",
+    "",
+    "Each port has a toll. Win that much",
+    "loot before your deals run out, or",
+    "you walk the plank."},
+  {"THE VOYAGE",
+    "There are eight islands with two",
+    "ports each. At the second port, a",
+    "captain plays by a strange rule.",
+    "",
+    "You earn crackers at each port.",
+    "Spend them at the bumboat on",
+    "shinies. Polly keeps them in her",
+    "nest, and they bend the rules.",
+    "",
+    "Polly wants one hand at each port.",
+    "Make it and she pays you crackers."},
+  {"CONTROLS",
+    "Stick left and right picks a card.",
+    "Fire holds it and fire 2 draws.",
+    "Keys 1 to 5 hold cards too.",
+    "",
+    "After a win, fire doubles it up.",
+    "Pick a card that beats the house.",
+    "Stick down looks at the nest.",
+    "",
+    "On a USB pad, B is fire and A is",
+    "fire 2. On a keyboard, use the",
+    "arrows with Z and X."},
+}
+local help_page = 1
+
+DRAW.help = function(all)
+  if all then
+    cls(BG)
+    local page = HELP[help_page]
+    center(page[1], 8, YELLOW, 2)
+    for i = 2, #page do center(page[i], 20 + i * 11, WHITE) end
+    center(help_page .. " OF " .. #HELP, 170, GRAY)
+    center("FIRE TURNS THE PAGE", 180, CYAN)
+  end
 end
 
 -- ---- sprites ----------------------------------------------------
@@ -2173,13 +2355,15 @@ update_sprites = function()
     if shop_row == 1 then frame(CX[shop_col], 30, 40, 44)
     elseif shop_row == 2 then frame(16 + (shop_col - 1) * 24 - 2, 139, 20, 20)
     else frame(shop_col == 1 and 16 or 160, 162, 80, 14) end
-    polly(204, 126, false)
+    polly(224, 96, false)
   elseif scene == "over" then
     -- Polly falls into the sea
     polly_y = math.min(150, 20 + scene_t * scene_t // 40)
     polly(112, polly_y, false)
   elseif scene == "title" then
-    polly(112, 100, true)
+    polly(208, 82, true)
+  elseif scene == "help" then
+    polly(216, 150, false)
   elseif scene == "won" then
     polly(214, 4, true)
   else
@@ -2194,13 +2378,89 @@ local function fire() return P.fire or P.fire2 or P.key == "0" or P.key == "#" e
 local function enter_shop()
   make_shop()
   shop_row, shop_col, selling, shop_msg = 1, 1, 0, nil
-  if M.saving then M.saving() end
+  save_run("shop")
   go("shop")
+end
+
+-- back to a saved voyage
+local function resume(t)
+  run, saved = t, nil
+  p = run.port
+  srand((t.seed_hi << 16) | t.seed_lo)
+  refresh_flags()
+  shown_loot = p and p.loot or 0
+  if t.where == "shop" then
+    shop_row, shop_col, selling, shop_msg = 1, 1, 0, nil
+    go("shop")
+  elseif t.where == "table" then
+    go("table")
+    cursor = 1
+    after_count()     -- the next deal, or the end of the port
+  else
+    go("port")
+  end
+end
+M.resume = resume
+
+-- (a sea shanty everybody knows)
+local function title_tune()
+  local A, B = {}, {}
+  local tunes = {
+    {69, 0, 69, 69, 69, 0, 69, 69, 69, 0, 62, 0, 65, 0, 69, 0},
+    {67, 0, 67, 67, 67, 0, 67, 67, 67, 0, 60, 0, 64, 0, 67, 0},
+    {69, 0, 69, 69, 69, 0, 69, 69, 69, 0, 71, 0, 73, 0, 74, 0},
+    {72, 0, 69, 0, 67, 0, 64, 0, 62, 0, 0, 0, 62, 0, 0, 0}}
+  local bass = {50, 57, 48, 55, 50, 57, 45, 50}
+  for _, line in ipairs(tunes) do
+    for _, n in ipairs(line) do A[#A + 1] = n end
+  end
+  for _, n in ipairs(bass) do
+    B[#B + 1] = n
+    for i = 1, 7 do B[#B + 1] = 0 end
+  end
+  tune(1, A, 7, 10)
+  tune(2, B, 7, 7)
+end
+
+local function to_title()
+  saved = load_run()
+  menu.sel = 1
+  go("title")
+  title_tune()
+end
+M.to_title = to_title
+
+local function hush()
+  for i = #queue, 1, -1 do queue[i] = nil end
+  mute()
 end
 
 local function update_scene()
   if scene == "title" then
-    if fire() then new_run(); enter_shop() end
+    local items = menu_items()
+    local sel = menu.sel
+    if P.up then sel = (sel + #items - 2) % #items + 1 end
+    if P.down then sel = sel % #items + 1 end
+    if sel ~= menu.sel then menu.sel = sel; mark("menu"); sfx("move") end
+    if fire() then
+      local item = items[menu.sel]
+      hush()
+      sfx("squawk")
+      if item == "go on" then resume(saved)
+      elseif item == "new" then new_run(); enter_shop()
+      else help_page = 1; go("help") end
+    end
+  elseif scene == "help" then
+    if fire() then
+      sfx("move")
+      if help_page < #HELP and not P.fire2 then
+        help_page = help_page + 1
+        shown_scene = nil   -- (draws the new page)
+      else
+        go("title")
+        menu.sel = 1
+      end
+    end
   elseif scene == "port" then
     if fire() and scene_t > 10 then
       go("table")
@@ -2219,11 +2479,11 @@ local function update_scene()
       if run.fresh then run.fresh = nil; start_port() else next_port() end
     end
   elseif scene == "over" then
-    if fire() and scene_t > 60 then go("title") end
+    if fire() and scene_t > 60 then to_title() end
   elseif scene == "victory" then
     if scene_t > 30 then
-      if P.fire then run.endless = true; next_port()
-      elseif P.fire2 then go("title") end
+      if P.fire then run.endless = true; start_port()
+      elseif P.fire2 then to_title() end
     end
   end
 end
@@ -2243,6 +2503,7 @@ end
 function init()
   srand(math.random(1, 0x7FFFFFF))
   make_shapes()
+  for name in pairs(ICON) do icon(name) end   -- (unpacked now, not mid-game)
   local ok, s = pcall(file.load, SAVE)
   if ok and s then
     local f = load(s, "save", "t", {})
@@ -2252,6 +2513,7 @@ function init()
       best.hand = math.tointeger(t.hand) or 0
     end
   end
+  to_title()
 end
 
 function update()

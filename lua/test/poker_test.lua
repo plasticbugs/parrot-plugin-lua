@@ -1,13 +1,17 @@
 -- poker_test.lua: checks for lua/examples/poker.lua.
 --
--- It checks the hand evaluator against fixed hands of every kind
--- and against a slow reference that tries every card in place of
--- each wild one.
+-- It checks the hand evaluator against fixed hands of every kind and
+-- against a slow reference that tries every card in place of each wild
+-- one. Then bots play whole voyages through update() and draw(), and
+-- each must end. A saved voyage must come back with the same cards,
+-- and on a computer every 8-pixel run of the picture may only have
+-- two colours.
 --
 -- It runs in plain Lua 5.4 built with LUA_32BITS (as on the cart):
---   lua lua/test/poker_test.lua lua/examples/poker.lua
--- or as a Lua script, with the examples folder beside it on the
--- card (/examples/poker.lua) or poker.lua in the same folder.
+--   lua lua/test/poker_test.lua lua/examples/poker.lua [VOYAGES]
+-- or as a Lua script, with poker.lua in the same folder on the card
+-- (or the examples folder beside it). On the cart it takes about half
+-- a minute and shows what it found. Its saves stay in memory.
 
 -- ---- without the cart: the functions the game calls, doing nothing
 local on_cart = rawget(_G, "cls") ~= nil
@@ -20,7 +24,7 @@ if not on_cart then
     _G[n] = nothing
   end
   _G.print = nothing
-  _G.image = function(rows) return {w = #rows[1], h = #rows} end
+  _G.image = function(rows) return {w = #rows[1], h = #rows, rows = rows} end
   _G.btn = function() return false end
   _G.btnp = function() return false end
   _G.keypad = function() return nil end
@@ -30,16 +34,20 @@ if not on_cart then
   _G.time = function() return 0 end
   _G.frame = function() return 0 end
   _G.mem = function() return 0, 0 end
-  _G.file = {
-    save = function() error("no card") end,
-    load = function() return nil end,
-  }
   for i, n in ipairs{"BLACK", "GREEN", "LIGHT_GREEN", "DARK_BLUE",
       "BLUE", "DARK_RED", "CYAN", "RED", "LIGHT_RED", "DARK_YELLOW",
       "YELLOW", "DARK_GREEN", "MAGENTA", "GRAY", "WHITE"} do
     _G[n] = i
   end
 end
+
+-- the card, in memory: the game's saves go here, on the cart too
+local card_files = {}
+local real_file = rawget(_G, "file")
+_G.file = {
+  save = function(name, text) card_files[name] = text end,
+  load = function(name) return card_files[name] end,
+}
 
 local function find_game()
   local tried = {}
@@ -58,14 +66,32 @@ local function find_game()
 end
 
 local G = find_game()()
+local failures, checks = 0, 0
+local fail_list = {}     -- the first few, for the cart's screen
+
+-- The game's own update() and draw(), which the checks call. (On the
+-- cart, this script puts its own in their place at the end.)
+local update, draw = update, draw
+
+-- On the cart a call may only run for 5 seconds, so there the checks
+-- run a slice at a time, from update(), and pause() hands back.
+local pause = function() end
+if on_cart then
+  local last = time()
+  pause = function()
+    if time() - last > 0.25 then coroutine.yield(); last = time() end
+  end
+end
+
+local function all_checks()
 local H = G.HAND
 
-local failures, checks = 0, 0
 local function check(ok, what)
   checks = checks + 1
   if not ok then
     failures = failures + 1
     if failures <= 20 then log("FAIL: " .. what) end
+    if failures <= 4 then fail_list[failures] = what end
   end
 end
 
@@ -277,8 +303,9 @@ local deck = G.new_deck()
 deck[#deck + 1] = G.PARROT
 deck[#deck + 1] = G.PARROT
 local kinds = {}
-local N = on_cart and 400 or 6000
+local N = on_cart and 1500 or 6000
 for n = 1, N do
+  pause()
   local R = rules{wild2 = rnd(4) == 1, wild8 = rnd(5) == 1,
     oneeyed = rnd(5) == 1, nowild = rnd(8) == 1,
     minpair = ({2, 10, 11, 11})[rnd(4)], wrap = rnd(3) == 1}
@@ -532,6 +559,7 @@ local function voyages(n, draw_too)
   local limit = 60 * 60 * 60     -- an hour of play
   local start_frame = 0
   while done < n do
+    pause()
     update()
     if draw_too then draw(frames == 0) end
     frames = frames + 1
@@ -584,16 +612,224 @@ end
 log("voyages: " .. #reached .. ", won " .. wins .. ", ended on islands "
   .. table.concat(line, " ") .. " (" .. frames .. " updates)")
 
+-- ---- the picture: two colours in each 8-pixel run ---------------
+-- On a computer, the drawing functions paint a model of the screen,
+-- and every run of 8 pixels that a draw() changed may have two
+-- colours at most, as the console's bitmap mode allows. Letters are
+-- solid 5x8 blocks here, which is stricter than the font.
+if not on_cart then
+  local px, touched = {}, {}
+  for i = 0, 256 * 192 - 1 do px[i] = 0 end
+  local function fill(x, y, w, h, c)
+    for j = math.max(y, 0), math.min(y + h, 192) - 1 do
+      for i = math.max(x, 0), math.min(x + w, 256) - 1 do
+        px[j * 256 + i] = c
+        touched[j * 32 + (i >> 3)] = true
+      end
+    end
+  end
+  local stubs = {}
+  local paint = {
+    cls = function(c) fill(0, 0, 256, 192, c or BLACK) end,
+    rectfill = fill,
+    rect = function(x, y, w, h, c)
+      fill(x, y, w, 1, c); fill(x, y + h - 1, w, 1, c)
+      fill(x, y, 1, h, c); fill(x + w - 1, y, 1, h, c)
+    end,
+    print = function(text, x, y, c, scale)
+      text, scale = tostring(text), scale or 1
+      for i = 1, #text do
+        if text:sub(i, i) ~= " " then
+          fill(x + (i - 1) * 6 * scale, y, 5 * scale, 8 * scale, c or WHITE)
+        end
+      end
+    end,
+    blit = function(im, x, y, fx, fy, c)
+      for j = 1, im.h do
+        local row = im.rows[fy and im.h + 1 - j or j]
+        for i = 1, #row do
+          local ch = row:sub(fx and #row + 1 - i or i, fx and #row + 1 - i or i)
+          if ch ~= "." and ch ~= " " then fill(x + i - 1, y + j - 1, 1, 1, c) end
+        end
+      end
+    end,
+  }
+  for name, f in pairs(paint) do stubs[name] = _G[name]; _G[name] = f end
+  local bad, where = 0, nil
+  G.set_input(bot_input)
+  G.to_title()
+  for n = 1, 20000 do
+    update()
+    draw(n == 1)
+    for k in pairs(touched) do
+      local base = (k // 32) * 256 + (k % 32) * 8
+      local a, b = px[base], nil
+      for i = 1, 7 do
+        local c = px[base + i]
+        if c ~= a and c ~= b then
+          if b == nil then b = c
+          else
+            bad = bad + 1
+            if not where then
+              local V = G.peek()
+              where = (k % 32) * 8 .. "," .. k // 32 .. " in " .. V.scene
+                .. " " .. tostring(V.phase)
+            end
+            break
+          end
+        end
+      end
+      touched[k] = nil
+    end
+  end
+  G.set_input(nil)
+  for name, f in pairs(stubs) do _G[name] = f end
+  check(bad == 0, bad .. " runs of 8 pixels had three colours, first at "
+    .. tostring(where))
+end
+
+-- ---- a saved voyage comes back the same ------------------------
+-- Play to a deal on island 2 or later, then load the save made just
+-- before it: the same cards must come out. Then a save made at a
+-- draw, and one at the bumboat.
+local function play_until(f)
+  local last
+  for n = 1, 60 * 60 * 60 do
+    pause()
+    update()
+    local V = G.peek()
+    if f(V, last) then return V end
+    last = V.scene .. "/" .. tostring(V.phase)
+  end
+  return nil
+end
+G.set_input(bot_input)
+G.to_title()
+local V = play_until(function(V, last)
+  return V.scene == "table" and V.phase == "hold" and last == "table/deal"
+    and V.port.used >= 2 and V.run.isle >= 2
+end)
+check(V ~= nil, "a voyage reached island 2 for the save check")
+if V then
+  local h1 = table.concat(V.hand, " ")
+  local used, loot = V.port.used, V.port.loot
+  local t = G.load_run()
+  check(t and t.where == "table", "a voyage was saved at the table")
+  if t then
+    G.resume(t)
+    local W = G.peek()
+    check(table.concat(W.hand, " ") == h1, "the saved deal came back as "
+      .. table.concat(W.hand, " ") .. ", not " .. h1)
+    check(W.port.used == used and W.port.loot == loot,
+      "the saved port came back")
+  end
+end
+-- a voyage saved at the draw comes back at the next deal: that hand
+-- is gone
+V = play_until(function(V, last)
+  return V.scene == "table" and V.phase == "draw" and last == "table/hold"
+end)
+check(V ~= nil, "a voyage reached a draw for the save check")
+if V then
+  local used, loot = V.port.used, V.port.loot
+  local t = G.load_run()
+  check(t and t.where == "table", "a voyage was saved at the draw")
+  if t then
+    G.resume(t)
+    local W = G.peek()
+    check(W.scene == "over" or W.scene == "won" or W.port.used == used + 1
+      and W.port.loot == loot and W.phase == "deal",
+      "a voyage saved at the draw came back in " .. W.scene .. " "
+      .. tostring(W.phase))
+  end
+end
+V = play_until(function(V) return V.scene == "shop" and V.t == 1 end)
+check(V ~= nil, "a voyage reached the bumboat for the save check")
+if V then
+  local function stock(r)
+    local t = {}
+    for _, it in ipairs(r.shop.items) do t[#t + 1] = tostring(it.id) end
+    return table.concat(t, " ") .. " " .. r.crackers
+  end
+  local before = stock(V.run)
+  local t = G.load_run()
+  check(t and t.where == "shop", "a voyage was saved at the bumboat")
+  if t then
+    G.resume(t)
+    check(stock(G.peek().run) == before, "the saved bumboat came back")
+  end
+end
+G.set_input(nil)
+
+-- the title's menu leads to how to play, and back
+do
+  -- (with no saved voyage the menu is NEW VOYAGE, HOW TO PLAY)
+  local presses = {"down", "fire", "fire", "fire", "fire"}
+  local i, seen = 0, {}
+  G.set_input(function()
+    local P = G.P
+    for k in pairs(P) do P[k] = nil end
+    i = i + 1
+    local b = presses[i // 10]
+    if b and i % 10 == 0 then P[b] = true end
+  end)
+  card_files["POKERRUN.SAV"] = nil
+  G.to_title()
+  for n = 1, 80 do
+    update(); draw(n == 1)
+    local sc = G.peek().scene
+    if seen[#seen] ~= sc then seen[#seen + 1] = sc end
+  end
+  G.set_input(nil)
+  local trail = table.concat(seen, " ")
+  check(trail == "title help title", "the menu went " .. trail)
+end
+-- saves that make no sense are left alone
+for _, bad in ipairs{"return {isle = 'x'}", "return (", "error('no')",
+    "return {isle = 2, deck = {}, where = 'table'}", ""} do
+  card_files["POKERRUN.SAV"] = bad
+  check(G.load_run() == nil, "a bad save was loaded: " .. bad)
+end
+check((G.save_size or 0) < 4000, "a save was " .. tostring(G.save_size)
+  .. " bytes")
+log("biggest save: " .. tostring(G.save_size) .. " bytes")
+_G.file = real_file
+
 local summary = string.format("poker test: %d checks, %d failed",
   checks, failures)
 log(summary)
-if on_cart then
-  menu_note(failures == 0 and "poker test passed" or "poker test FAILED")
-  function update() end
-  function draw()
-    cls()
-    print(summary, 8, 8, failures == 0 and GREEN or RED)
-  end
-  function init() end
+return summary
 end
-if not on_cart and failures > 0 then error("poker test failed") end
+
+if not on_cart then
+  all_checks()
+  if failures > 0 then error("poker test failed") end
+else
+  local run_checks = coroutine.create(all_checks)
+  local summary
+  -- (_G: update and draw are the game's, as locals, up here)
+  function _G.init() end
+  function _G.update()
+    if summary then return end
+    local ok, r = coroutine.resume(run_checks)
+    if not ok then
+      summary = "poker test stopped: " .. tostring(r)
+      failures = failures + 1
+    elseif coroutine.status(run_checks) == "dead" then
+      summary = r
+    end
+    if summary then
+      menu_note(failures == 0 and "poker test passed" or "poker test FAILED")
+    end
+  end
+  function _G.draw()
+    cls()
+    print(summary or "poker test running", 8, 8,
+      summary and (failures == 0 and GREEN or RED) or WHITE)
+    local y = 24
+    for _, f in ipairs(fail_list) do
+      for i = 1, #f, 42 do print(f:sub(i, i + 41), 0, y, WHITE); y = y + 8 end
+      y = y + 4
+    end
+  end
+end
